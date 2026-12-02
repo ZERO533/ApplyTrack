@@ -1,3 +1,5 @@
+{% load static %}
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -10,9 +12,34 @@
     <h1>Welcome to ApplyTrack</h1>
     <p>Your Job Search, Under Control.</p>
 
-</body>
-<form method="POST" action="{% url 'logout' %}">
+    <a href="{% url 'add_application' %}">
+        Add New Application
+    </a>
+
+    <h2>Your Job Applications</h2>
+
+    {% for application in applications %}
+
+        <h3>{{ application.job_title }}</h3>
+        <p>Company: {{ application.company_name }}</p>
+        <p>Status: {{ application.get_status_display }}</p>
+        <a href="{% url 'update_application' application.pk %}">
+    Edit
+</a>
+<form method="POST" action="{% url 'delete_application' application.pk %}">
     {% csrf_token %}
-    <button type="submit">Logout</button>
+    <button type="submit">Delete</button>
 </form>
+    {% empty %}
+
+        <p>You haven't added any job applications yet.</p>
+
+    {% endfor %}
+
+    <form method="POST" action="{% url 'logout' %}">
+        {% csrf_token %}
+        <button type="submit">Logout</button>
+    </form>
+
+</body>
 </html>
