@@ -19,6 +19,7 @@ class JobApplication(models.Model):
     )
 
     company_name = models.CharField(max_length=200)
+    company_domain = models.CharField(max_length=255,blank=True)
     job_title = models.CharField(max_length=200)
     job_description = models.TextField(blank=True)
 

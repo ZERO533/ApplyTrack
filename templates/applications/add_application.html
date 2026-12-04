@@ -6,6 +6,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Add Application | ApplyTrack</title>
+    <link rel="stylesheet" href="{% static 'css/company_suggestions.css' %}">
 </head>
 <body>
 
@@ -14,14 +15,28 @@
     <form method="POST">
         {% csrf_token %}
 
-        {{ form.as_p }}
+        <p>
+    {{ form.company_name.label_tag }}
+    {{ form.company_name }}
+    <div id="company-suggestions"></div>
+    {{ form.company_name.errors }}
+</p>
 
+{% for field in form %}
+    {% if field.name != "company_name" %}
+        <p>
+            {{ field.label_tag }}
+            {{ field }}
+            {{ field.errors }}
+        </p>
+    {% endif %}
+{% endfor %}
         <button type="submit">Save Application</button>
     </form>
 
     <p>
         <a href="{% url 'dashboard' %}">Back to Dashboard</a>
     </p>
-
+<script src="{% static 'js/company_suggestions.js' %}"></script>
 </body>
 </html>

@@ -1,3 +1,4 @@
+
 {% load static %}
 
 <!DOCTYPE html>
@@ -5,41 +6,174 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
     <title>ApplyTrack | Dashboard</title>
+
+    <link rel="stylesheet" href="{% static 'css/dashboard.css' %}">
 </head>
+
 <body>
 
-    <h1>Welcome to ApplyTrack</h1>
-    <p>Your Job Search, Under Control.</p>
+    <div class="dashboard-container">
 
-    <a href="{% url 'add_application' %}">
-        Add New Application
-    </a>
+        <header class="dashboard-header">
 
-    <h2>Your Job Applications</h2>
+            <div>
+                <h1>Welcome to ApplyTrack</h1>
+                <p>Your Job Search, Under Control.</p>
+            </div>
 
-    {% for application in applications %}
+            <div class="header-actions">
 
-        <h3>{{ application.job_title }}</h3>
-        <p>Company: {{ application.company_name }}</p>
-        <p>Status: {{ application.get_status_display }}</p>
-        <a href="{% url 'update_application' application.pk %}">
-    Edit
-</a>
-<form method="POST" action="{% url 'delete_application' application.pk %}">
-    {% csrf_token %}
-    <button type="submit">Delete</button>
-</form>
-    {% empty %}
+                <a href="{% url 'add_application' %}" class="add-button">
+                    + Add New Application
+                </a>
 
-        <p>You haven't added any job applications yet.</p>
+                <form method="POST" action="{% url 'logout' %}">
+                    {% csrf_token %}
+                    <button type="submit" class="logout-button">
+                        Logout
+                    </button>
+                </form>
 
-    {% endfor %}
+            </div>
 
-    <form method="POST" action="{% url 'logout' %}">
-        {% csrf_token %}
-        <button type="submit">Logout</button>
-    </form>
+        </header>
+
+        <main>
+
+            <div class="section-heading">
+                <h2>Your Job Applications</h2>
+                <p>Keep track of your career opportunities.</p>
+            </div>
+
+            <div class="applications-list">
+
+                {% for application in applications %}
+
+                    <article class="application-card">
+
+                        <div class="card-header">
+                            <h3>{{ application.job_title }}</h3>
+
+                            <span class="status-badge
+                                {% if application.status == 'APPLIED' %}status-applied
+                                {% elif application.status == 'INTERVIEW' %}status-interview
+                                {% elif application.status == 'REJECTED' %}status-rejected
+                                {% elif application.status == 'SELECTED' %}status-selected
+                                {% elif application.status == 'OFFER_RECEIVED' %}status-offer
+                                {% endif %}">
+                                {{ application.get_status_display }}
+                            </span>
+                        </div>
+
+                        <div class="company-info">
+
+                            {% if application.company_domain %}
+
+                                <div class="company-logo-container">
+                                    <img
+                                        class="company-logo"
+                                        src="https://img.logo.dev/{{ application.company_domain }}?token={{ logodev_public_key }}"
+                                        alt="{{ application.company_name }} logo"
+                                    >
+
+                                    <span class="logo-fallback">
+                                        {{ application.company_name|first|upper }}
+                                    </span>
+                                </div>
+
+                            {% else %}
+
+                                <span class="company-initial">
+                                    {{ application.company_name|first|upper }}
+                                </span>
+
+                            {% endif %}
+
+                            <span class="company-name">
+                                {{ application.company_name }}
+                            </span>
+
+                        </div>
+
+                        <div class="application-details">
+
+                            <p>
+                                <strong>Applied on:</strong>
+                                {{ application.application_date|date:"d M Y" }}
+                            </p>
+
+                            {% if application.job_description %}
+                                <p>
+                                    <strong>Job Description:</strong>
+                                    {{ application.job_description }}
+                                </p>
+                            {% endif %}
+
+                            {% if application.job_url %}
+                                <p>
+                                    <strong>Job Posting:</strong>
+                                    <a href="{{ application.job_url }}"
+                                       target="_blank"
+                                       rel="noopener noreferrer">
+                                        View Job
+                                    </a>
+                                </p>
+                            {% endif %}
+
+                            {% if application.notes %}
+                                <p>
+                                    <strong>Notes:</strong>
+                                    {{ application.notes }}
+                                </p>
+                            {% endif %}
+
+                        </div>
+
+                        <div class="application-actions">
+
+                            <a href="{% url 'update_application' application.pk %}"
+                               class="edit-button">
+                                Edit
+                            </a>
+
+                            <form method="POST"
+                                  action="{% url 'delete_application' application.pk %}"
+                                  onsubmit="return confirm('Are you sure you want to delete this application?');">
+
+                                {% csrf_token %}
+
+                                <button type="submit" class="delete-button">
+                                    Delete
+                                </button>
+
+                            </form>
+
+                        </div>
+
+                    </article>
+
+                {% empty %}
+
+                    <div class="empty-state">
+                        <h3>No applications yet</h3>
+                        <p>Start tracking your job applications by adding your first application.</p>
+
+                        <a href="{% url 'add_application' %}" class="add-button">
+                            Add Your First Application
+                        </a>
+                    </div>
+
+                {% endfor %}
+
+            </div>
+
+        </main>
+
+    </div>
+
+    <script src="{% static 'js/dashboard.js' %}"></script>
 
 </body>
 </html>

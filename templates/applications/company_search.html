@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ApplyTrack | Company Search</title>
+</head>
+<body>
+
+    <h1>Search Companies</h1>
+
+    <form method="GET">
+        <input
+            type="text"
+            name="company"
+            placeholder="Enter company name"
+            value="{{ company_name|default:'' }}"
+        >
+
+        <button type="submit">Search</button>
+    </form>
+    {% if error %}
+    <p>{{ error }}</p>
+{% endif %}
+
+{% if companies %}
+    <h2>Search Results</h2>
+
+    {% for company in companies %}
+<div>
+    <h3>{{ company.name }}</h3>
+    <p>{{ company.domain }}</p>
+
+    <img
+        src="{{ company.logo_url }}"
+        alt="{{ company.name }} logo"
+        width="60"
+    >
+
+    <form method="POST" action="{% url 'select_company' %}">
+        {% csrf_token %}
+
+        <input
+            type="hidden"
+            name="domain"
+            value="{{ company.domain }}"
+        >
+
+        <button type="submit">Select</button>
+    </form>
+</div>
+    {% endfor %}
+
+{% elif company_name and not error %}
+    <p>No companies found.</p>
+{% endif %}
+
+</body>
+</html>

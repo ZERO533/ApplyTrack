@@ -1,0 +1,39 @@
+
+#company-suggestions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    max-width: 450px;
+    margin-top: 10px;
+}
+
+.company-suggestion {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 10px;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    background: white;
+    cursor: pointer;
+    text-align: left;
+}
+
+.company-suggestion-logo {
+    width: 35px;
+    height: 35px;
+    object-fit: contain;
+    flex-shrink: 0;
+}
+
+.company-suggestion-name {
+    font-weight: 600;
+}
+
+.company-suggestion-domain {
+    margin-left: auto;
+    color: #666;
+}
