@@ -2,7 +2,7 @@
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth import logout
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_POST, require_http_methods
 from django.http import JsonResponse
 from django.conf import settings
 
@@ -31,6 +31,7 @@ def dashboard(request):
 
 # Add Application
 @login_required
+@require_http_methods(["GET", "POST"])
 def add_application(request):
 
     if request.method == 'POST':
@@ -72,6 +73,7 @@ def add_application(request):
 
 # Update Application
 @login_required
+@require_http_methods(["GET", "POST"])
 def update_application(request, pk):
     application = get_object_or_404(
         JobApplication,
