@@ -8,7 +8,7 @@ from django.urls import reverse
 from django.test import Client
 from io import BytesIO
 from zipfile import ZipFile
-
+from .forms import UserResumeForm
 from .models import UserResume
 
 User = get_user_model()
@@ -136,6 +136,7 @@ class UserResumeTests(TestCase):
 
         with self.assertRaises(ValidationError):
             resume.full_clean()
+            
     def test_resume_accepts_docx_structure(self):
         user = User.objects.create_user(
             username='docx_test_user',
@@ -222,6 +223,170 @@ class UserResumeTests(TestCase):
 
         with self.assertRaises(ValidationError):
             resume.full_clean()
+            
+    def test_non_default_resume_does_not_change_existing_default(self):
+        user = User.objects.create_user(
+            username='non_default_user',
+            password='testpassword123'
+        )
+
+        old_resume = UserResume.objects.create(
+            user=user,
+            resume_name='Old Resume',
+            resume_file='resumes/old_resume.pdf',
+            is_default=True
+        )
+
+        new_file = SimpleUploadedFile(
+            'second_resume.pdf',
+            b'%PDF-1.4\nTest PDF content',
+            content_type='application/pdf'
+        )
+
+        form = UserResumeForm(
+            data={
+                'resume_name': 'Second Resume',
+            },
+            files={'resume_file': new_file},
+            user=user
+        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+        new_resume = form.save()
+
+        old_resume.refresh_from_db()
+
+        self.assertTrue(old_resume.is_default)
+        self.assertFalse(new_resume.is_default)
+        
+        
+        
+        
+    def test_default_switch_does_not_affect_other_users(self):
+        user_one = User.objects.create_user(
+            username='first_user',
+            password='testpassword123'
+        )
+
+        user_two = User.objects.create_user(
+            username='second_user',
+            password='testpassword123'
+        )
+
+        other_users_resume = UserResume.objects.create(
+            user=user_two,
+            resume_name='Other User Resume',
+            resume_file='resumes/other_resume.pdf',
+            is_default=True
+        )
+
+        new_file = SimpleUploadedFile(
+            'first_user_resume.pdf',
+            b'%PDF-1.4\nTest PDF content',
+            content_type='application/pdf'
+        )
+
+        form = UserResumeForm(
+            data={
+                'resume_name': 'First User Resume',
+                'is_default': True,
+            },
+            files={'resume_file': new_file},
+            user=user_one
+        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+        new_resume = form.save()
+
+        other_users_resume.refresh_from_db()
+
+        self.assertTrue(new_resume.is_default)
+        self.assertTrue(other_users_resume.is_default)
+        
+        
+    def test_user_can_download_own_resume(self):
+        user = User.objects.create_user(
+            username='download_user',
+            password='testpass123'
+        )
+
+        resume = UserResume.objects.create(
+            user=user,
+            resume_name='My Resume',
+            resume_file=SimpleUploadedFile(
+                'my_resume.pdf',
+                b'%PDF-1.4 Test PDF content',
+                content_type='application/pdf'
+            )
+        )
+
+        self.client.login(
+            username='download_user',
+            password='testpass123'
+        )
+
+        response = self.client.get(
+            reverse('resume_download', args=[resume.pk])
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Content-Disposition'].split(';')[0], 'attachment')
+
+
+    def test_user_cannot_download_another_users_resume(self):
+        owner = User.objects.create_user(
+            username='resume_owner',
+            password='testpass123'
+        )
+
+        other_user = User.objects.create_user(
+            username='other_user',
+            password='testpass123'
+        )
+
+        resume = UserResume.objects.create(
+            user=owner,
+            resume_name='Private Resume',
+            resume_file=SimpleUploadedFile(
+                'private_resume.pdf',
+                b'%PDF-1.4 Test PDF content',
+                content_type='application/pdf'
+            )
+        )
+
+        self.client.login(
+            username='other_user',
+            password='testpass123'
+        )
+
+        response = self.client.get(
+            reverse('resume_download', args=[resume.pk])
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+
+    def test_logged_out_user_cannot_download_resume(self):
+        user = User.objects.create_user(
+            username='logged_out_user',
+            password='testpass123'
+        )
+
+        resume = UserResume.objects.create(
+            user=user,
+            resume_name='Private Resume',
+            resume_file=SimpleUploadedFile(
+                'private_resume.pdf',
+                b'%PDF-1.4 Test PDF content',
+                content_type='application/pdf'
+            )
+        )
+
+        response = self.client.get(
+            reverse('resume_download', args=[resume.pk])
+        )
+
+        self.assertEqual(response.status_code, 302)
 
 
 class JobSearchProfileTests(TestCase):
@@ -909,3 +1074,7 @@ class JobSearchProfileViewTests(TestCase):
                 pk=self.other_profile.pk
             ).exists()
         )
+
+
+
+    

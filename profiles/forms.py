@@ -1,5 +1,6 @@
 
 from django import forms
+from django.db import transaction
 
 from .models import (
     JobSearchProfile,
@@ -88,7 +89,6 @@ class JobSearchProfileForm(forms.ModelForm):
     def save(self, commit=True):
         profile = super().save(commit=False)
 
-        # Automatically assign the current user.
         profile.user = self.user
 
         if commit:
@@ -96,3 +96,39 @@ class JobSearchProfileForm(forms.ModelForm):
             self.save_m2m()
 
         return profile
+
+
+class UserResumeForm(forms.ModelForm):
+
+    class Meta:
+        model = UserResume
+
+        fields = [
+            'resume_name',
+            'resume_file',
+            'is_default',
+        ]
+
+    def __init__(self, *args, user, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user = user
+
+    def save(self, commit=True):
+        resume = super().save(commit=False)
+
+        resume.user = self.user
+
+        if commit:
+            with transaction.atomic():
+
+                if resume.is_default:
+                    UserResume.objects.filter(
+                        user=self.user,
+                        is_default=True
+                    ).exclude(
+                        pk=resume.pk
+                    ).update(is_default=False)
+
+                resume.save()
+
+        return resume

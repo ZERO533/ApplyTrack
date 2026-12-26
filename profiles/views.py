@@ -2,8 +2,9 @@ from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_http_methods
 from django.shortcuts import render, redirect, get_object_or_404
 
-from .models import JobSearchProfile
-from .forms import JobSearchProfileForm
+from .models import JobSearchProfile,UserResume
+from .forms import JobSearchProfileForm,UserResumeForm
+from django.http import FileResponse
 
 
 @login_required
@@ -94,4 +95,52 @@ def profile_delete(request, pk):
         request,
         'profiles/profile_confirm_delete.html',
         {'profile': profile}
+    )
+    
+    
+    
+    
+@login_required
+@require_http_methods(["GET", "POST"])
+def resume_upload(request):
+
+    if request.method == 'POST':
+        form = UserResumeForm(
+            request.POST,
+            request.FILES,
+            user=request.user
+        )
+
+        if form.is_valid():
+            form.save()
+            return redirect('profile_list')
+
+    else:
+        form = UserResumeForm(user=request.user)
+
+    return render(
+        request,
+        'profiles/resume_upload.html',
+        {'form': form}
+    )
+    
+    
+    
+@login_required
+def resume_download(request, pk):
+
+    resume = get_object_or_404(
+        UserResume,
+        pk=pk,
+        user=request.user
+    )
+
+    file = resume.resume_file.open('rb')
+
+    filename = resume.resume_file.name.rsplit('/', 1)[-1]
+
+    return FileResponse(
+        file,
+        as_attachment=True,
+        filename=filename
     )

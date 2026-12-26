@@ -16,6 +16,7 @@ db.sqlite3
 *.db
 *.mdb
 media/
+private_media/
 staticfiles/
 
 # Sensitive local configuration
@@ -54,3 +55,4 @@ credentials/
 .idea/
 .DS_Store
 Thumbs.db
+/resumes/
