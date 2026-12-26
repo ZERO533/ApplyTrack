@@ -6,6 +6,8 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from .models import UserResume, JobSearchProfile ,Skill, ProfileKeyword, ProfileLocation, ProfileJobTitle, ProfileJobType, ProfileExperienceLevel, ProfileWorkMode, ProfileCareerField, UserEducation
 from django.urls import reverse
 from django.test import Client
+from io import BytesIO
+from zipfile import ZipFile
 
 from .models import UserResume
 
@@ -134,7 +136,92 @@ class UserResumeTests(TestCase):
 
         with self.assertRaises(ValidationError):
             resume.full_clean()
+    def test_resume_accepts_docx_structure(self):
+        user = User.objects.create_user(
+            username='docx_test_user',
+            password='testpassword123'
+        )
 
+        file_data = BytesIO()
+
+        with ZipFile(file_data, 'w') as archive:
+            archive.writestr('[Content_Types].xml', '<Types></Types>')
+            archive.writestr('word/document.xml', '<document></document>')
+
+        docx_file = SimpleUploadedFile(
+            'resume.docx',
+            file_data.getvalue(),
+            content_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        )
+
+        resume = UserResume(
+            user=user,
+            resume_name='DOCX Resume',
+            resume_file=docx_file
+        )
+
+        resume.full_clean()
+
+    def test_resume_accepts_doc_signature(self):
+        user = User.objects.create_user(
+            username='doc_test_user',
+            password='testpassword123'
+        )
+
+        doc_file = SimpleUploadedFile(
+            'resume.doc',
+            bytes.fromhex('D0CF11E0A1B11AE1'),
+            content_type='application/msword'
+        )
+
+        resume = UserResume(
+            user=user,
+            resume_name='DOC Resume',
+            resume_file=doc_file
+        )
+
+        resume.full_clean()
+
+    def test_resume_accepts_pdf_signature(self):
+        user = User.objects.create_user(
+            username='pdf_test_user',
+            password='testpassword123'
+        )
+
+        pdf_file = SimpleUploadedFile(
+            'resume.pdf',
+            b'%PDF-1.4\nTest PDF content',
+            content_type='application/pdf'
+        )
+
+        resume = UserResume(
+            user=user,
+            resume_name='PDF Resume',
+            resume_file=pdf_file
+        )
+
+        resume.full_clean()
+
+    def test_resume_rejects_fake_pdf_file(self):
+        user = User.objects.create_user(
+            username='fake_pdf_user',
+            password='testpassword123'
+        )
+
+        fake_pdf = SimpleUploadedFile(
+            'resume.pdf',
+            b'This is not a real PDF document',
+            content_type='application/pdf'
+        )
+
+        resume = UserResume(
+            user=user,
+            resume_name='Fake PDF',
+            resume_file=fake_pdf
+        )
+
+        with self.assertRaises(ValidationError):
+            resume.full_clean()
 
 
 class JobSearchProfileTests(TestCase):
