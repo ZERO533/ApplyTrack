@@ -50,6 +50,7 @@ INSTALLED_APPS = [
     'accounts',
     'applications',
     'profiles',
+    'job_discovery',
     
 ]
 
