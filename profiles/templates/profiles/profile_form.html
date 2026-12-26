@@ -1,0 +1,12 @@
+
+<h1>Create Job Search Profile</h1>
+
+<form method="POST">
+    {% csrf_token %}
+
+    {{ form.as_p }}
+
+    <button type="submit">Save Profile</button>
+</form>
+
+<a href="{% url 'profile_list' %}">Back to Profiles</a>

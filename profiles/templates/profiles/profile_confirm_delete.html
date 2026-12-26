@@ -1,0 +1,11 @@
+<h1>Delete Job Search Profile</h1>
+
+<p>Are you sure you want to delete "{{ profile.profile_name }}"?</p>
+
+<form method="POST">
+    {% csrf_token %}
+
+    <button type="submit">Confirm Delete</button>
+</form>
+
+<a href="{% url 'profile_list' %}">Cancel</a>

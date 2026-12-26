@@ -4,6 +4,8 @@ from django.db import IntegrityError, transaction
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from .models import UserResume, JobSearchProfile ,Skill, ProfileKeyword, ProfileLocation, ProfileJobTitle, ProfileJobType, ProfileExperienceLevel, ProfileWorkMode, ProfileCareerField, UserEducation
+from django.urls import reverse
+from django.test import Client
 
 from .models import UserResume
 
@@ -48,7 +50,7 @@ class UserResumeTests(TestCase):
                     user=user,
                     resume_name='Python Developer Resume'
                 )
-    
+
     def test_different_users_can_have_same_resume_name(self):
         user1 = User.objects.create_user(
             username='user_one',
@@ -76,7 +78,7 @@ class UserResumeTests(TestCase):
             resume1.resume_name,
             resume2.resume_name
         )
-        
+
     def test_resume_file_cannot_exceed_5_mb(self):
         user = User.objects.create_user(
             username='file_test_user',
@@ -97,7 +99,7 @@ class UserResumeTests(TestCase):
 
         with self.assertRaises(ValidationError):
             resume.full_clean()
-    
+
     def test_resume_rejects_invalid_file_extension(self):
         user = User.objects.create_user(
             username='extension_test_user',
@@ -118,7 +120,7 @@ class UserResumeTests(TestCase):
 
         with self.assertRaises(ValidationError):
             resume.full_clean()
-    
+
     def test_resume_name_cannot_contain_only_spaces(self):
         user = User.objects.create_user(
             username='space_test_user',
@@ -379,3 +381,444 @@ class ProfilePreferenceTests(TestCase):
         )
 
         self.assertEqual(education.graduation_year, 2028)
+
+class JobSearchProfileFormTests(TestCase):
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username='formuser',
+            password='testpassword123'
+        )
+
+        self.other_user = User.objects.create_user(
+            username='otherformuser',
+            password='testpassword123'
+        )
+
+        self.skill = Skill.objects.create(
+            user=self.user,
+            name='Python'
+        )
+
+        self.other_skill = Skill.objects.create(
+            user=self.other_user,
+            name='Java'
+        )
+
+        self.resume = UserResume.objects.create(
+            user=self.user,
+            resume_name='My Resume',
+            resume_file='resumes/my_resume.pdf'
+        )
+
+        self.other_resume = UserResume.objects.create(
+            user=self.other_user,
+            resume_name='Other Resume',
+            resume_file='resumes/other_resume.pdf'
+        )
+
+    def test_form_shows_only_own_skills(self):
+        from .forms import JobSearchProfileForm
+
+        form = JobSearchProfileForm(user=self.user)
+
+        self.assertEqual(
+            list(form.fields['skills'].queryset),
+            [self.skill]
+        )
+
+    def test_form_shows_only_own_resumes(self):
+        from .forms import JobSearchProfileForm
+
+        form = JobSearchProfileForm(user=self.user)
+
+        self.assertEqual(
+            list(form.fields['preferred_resume'].queryset),
+            [self.resume]
+        )
+
+    def test_form_rejects_another_users_skill(self):
+        from .forms import JobSearchProfileForm
+
+        form = JobSearchProfileForm(
+            data={
+                'profile_name': 'Python Developer',
+                'skills': [self.other_skill.id],
+            },
+            user=self.user
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn('skills', form.errors)
+
+    def test_form_rejects_another_users_resume(self):
+        from .forms import JobSearchProfileForm
+
+        form = JobSearchProfileForm(
+            data={
+                'profile_name': 'Python Developer',
+                'preferred_resume': self.other_resume.id,
+            },
+            user=self.user
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn('preferred_resume', form.errors)
+
+    def test_form_rejects_invalid_salary_range(self):
+        from .forms import JobSearchProfileForm
+
+        form = JobSearchProfileForm(
+            data={
+                'profile_name': 'Python Developer',
+                'skills': [self.skill.id],
+                'salary_currency': 'INR',
+                'salary_period': 'MONTHLY',
+                'salary_filter_mode': 'FLEXIBLE',
+                'required_keyword_match': 'ANY',
+                'salary_minimum': '30000',
+                'salary_maximum': '20000',
+            },
+            user=self.user
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn('salary_maximum', form.errors)
+
+    def test_form_saves_profile_for_current_user(self):
+        from .forms import JobSearchProfileForm
+
+        form = JobSearchProfileForm(
+            data={
+                'profile_name': 'Python Developer',
+                'skills': [self.skill.id],
+                'salary_currency': 'INR',
+                'salary_period': 'MONTHLY',
+                'salary_filter_mode': 'FLEXIBLE',
+                'required_keyword_match': 'ANY',
+            },
+            user=self.user
+        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+
+        profile = form.save()
+
+        self.assertEqual(profile.user, self.user)
+        self.assertIn(self.skill, profile.skills.all())
+
+
+    def test_form_rejects_duplicate_profile_name(self):
+        from .forms import JobSearchProfileForm
+
+        JobSearchProfile.objects.create(
+            user=self.user,
+            profile_name='Python Developer'
+        )
+
+        form = JobSearchProfileForm(
+            data={
+                'profile_name': 'Python Developer',
+            },
+            user=self.user
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn('profile_name', form.errors)
+
+
+    def test_form_allows_same_name_for_different_users(self):
+        from .forms import JobSearchProfileForm
+
+        JobSearchProfile.objects.create(
+            user=self.other_user,
+            profile_name='Python Developer'
+        )
+
+        form = JobSearchProfileForm(
+            data={
+                'profile_name': 'Python Developer',
+                'salary_currency': 'INR',
+                'salary_period': 'MONTHLY',
+                'salary_filter_mode': 'FLEXIBLE',
+                'required_keyword_match': 'ANY',
+            },
+            user=self.user
+        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+
+
+    def test_form_trims_profile_name(self):
+        from .forms import JobSearchProfileForm
+
+        form = JobSearchProfileForm(
+            data={
+                'profile_name': '  Python Developer  ',
+                'salary_currency': 'INR',
+                'salary_period': 'MONTHLY',
+                'salary_filter_mode': 'FLEXIBLE',
+                'required_keyword_match': 'ANY',
+            },
+            user=self.user
+        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+
+        profile = form.save()
+
+        self.assertEqual(profile.profile_name, 'Python Developer')
+
+
+    def test_form_rejects_whitespace_only_profile_name(self):
+        from .forms import JobSearchProfileForm
+
+        form = JobSearchProfileForm(
+            data={
+                'profile_name': '     ',
+                'salary_currency': 'INR',
+                'salary_period': 'MONTHLY',
+                'salary_filter_mode': 'FLEXIBLE',
+                'required_keyword_match': 'ANY',
+            },
+            user=self.user
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn('profile_name', form.errors)
+
+
+
+class JobSearchProfileViewTests(TestCase):
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username='viewuser',
+            password='testpassword123'
+        )
+
+        self.other_user = User.objects.create_user(
+            username='otherviewuser',
+            password='testpassword123'
+        )
+
+        self.profile = JobSearchProfile.objects.create(
+            user=self.user,
+            profile_name='Python Developer'
+        )
+
+        self.other_profile = JobSearchProfile.objects.create(
+            user=self.other_user,
+            profile_name='Django Developer'
+        )
+
+        self.client.login(
+            username='viewuser',
+            password='testpassword123'
+        )
+
+    def test_profile_list_shows_only_own_profiles(self):
+        response = self.client.get(reverse('profile_list'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Python Developer')
+        self.assertNotContains(response, 'Django Developer')
+
+    def test_user_cannot_edit_another_users_profile(self):
+        response = self.client.get(
+            reverse(
+                'profile_edit',
+                kwargs={'pk': self.other_profile.pk}
+            )
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_user_cannot_delete_another_users_profile(self):
+        response = self.client.get(
+            reverse(
+                'profile_delete',
+                kwargs={'pk': self.other_profile.pk}
+            )
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_profile_creation_requires_login(self):
+        self.client.logout()
+
+        response = self.client.get(reverse('profile_create'))
+
+        self.assertEqual(response.status_code, 302)
+
+    def test_profile_create_page_loads(self):
+        response = self.client.get(reverse('profile_create'))
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_user_can_create_profile(self):
+        response = self.client.post(
+            reverse('profile_create'),
+            {
+                'profile_name': 'Backend Developer',
+                'salary_currency': 'INR',
+                'salary_period': 'MONTHLY',
+                'salary_filter_mode': 'FLEXIBLE',
+                'required_keyword_match': 'ANY',
+            }
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        profile = JobSearchProfile.objects.get(
+            user=self.user,
+            profile_name='Backend Developer'
+        )
+
+        self.assertEqual(profile.user, self.user)
+
+    def test_profile_creation_rejects_duplicate_name(self):
+        response = self.client.post(
+            reverse('profile_create'),
+            {
+                'profile_name': 'Python Developer',
+                'salary_currency': 'INR',
+                'salary_period': 'MONTHLY',
+                'salary_filter_mode': 'FLEXIBLE',
+                'required_keyword_match': 'ANY',
+            }
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(
+            JobSearchProfile.objects.filter(
+                user=self.user,
+                profile_name='Python Developer'
+            ).count(),
+            1
+        )
+    def test_profile_edit_page_loads(self):
+        self.client.login(
+            username='user1',
+            password='testpass123'
+        )
+
+        response = self.client.get(
+            reverse('profile_edit', args=[self.profile.pk])
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'profile_name')
+
+
+    def test_user_can_update_own_profile(self):
+        self.client.login(
+            username='user1',
+            password='testpass123'
+        )
+
+        response = self.client.post(
+            reverse('profile_edit', args=[self.profile.pk]),
+            {
+                'profile_name': 'Updated Python Developer',
+                'salary_currency': 'INR',
+                'salary_period': 'MONTHLY',
+                'salary_filter_mode': 'FLEXIBLE',
+                'required_keyword_match': 'ANY',
+                'allow_unpaid': False,
+                'is_active': True,
+            }
+        )
+
+        self.assertRedirects(response, reverse('profile_list'))
+
+        self.profile.refresh_from_db()
+
+        self.assertEqual(
+            self.profile.profile_name,
+            'Updated Python Developer'
+        )
+
+        self.assertEqual(
+            JobSearchProfile.objects.filter(user=self.user).count(),
+            1
+        )
+
+
+    def test_user_cannot_update_another_users_profile(self):
+        self.client.login(
+            username='user1',
+            password='testpass123'
+        )
+
+        response = self.client.post(
+            reverse('profile_edit', args=[self.other_profile.pk]),
+            data=
+            {
+                'profile_name': 'Hacked Profile',
+                'salary_currency': 'INR',
+                'salary_period': 'MONTHLY',
+                'salary_filter_mode': 'FLEXIBLE',
+                'required_keyword_match': 'ANY',
+                'allow_unpaid': False,
+                'is_active': True,
+            }
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+        self.other_profile.refresh_from_db()
+
+        self.assertNotEqual(
+            self.other_profile.profile_name,
+            'Hacked Profile'
+        )
+
+
+    def test_profile_delete_confirmation_page_loads(self):
+        response = self.client.get(
+            reverse('profile_delete', args=[self.profile.pk])
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Python Developer')
+
+    def test_user_can_delete_own_profile(self):
+        response = self.client.post(
+            reverse('profile_delete', args=[self.profile.pk])
+        )
+
+        self.assertRedirects(response, reverse('profile_list'))
+
+        self.assertFalse(
+            JobSearchProfile.objects.filter(
+                pk=self.profile.pk
+            ).exists()
+        )
+
+    def test_get_request_does_not_delete_profile(self):
+        response = self.client.get(
+            reverse('profile_delete', args=[self.profile.pk])
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertTrue(
+            JobSearchProfile.objects.filter(
+                pk=self.profile.pk
+            ).exists()
+        )
+
+    def test_user_cannot_delete_another_users_profile(self):
+        response = self.client.post(
+            reverse('profile_delete', args=[self.other_profile.pk])
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+        self.assertTrue(
+            JobSearchProfile.objects.filter(
+                pk=self.other_profile.pk
+            ).exists()
+        )

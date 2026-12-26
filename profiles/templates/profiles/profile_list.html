@@ -1,0 +1,22 @@
+
+<h1>My Job Search Profiles</h1>
+
+<a href="{% url 'profile_create' %}">Create New Profile</a>
+
+{% for profile in profiles %}
+    <div>
+        <h3>{{ profile.profile_name }}</h3>
+
+        <a href="{% url 'profile_edit' profile.pk %}">
+            Edit
+        </a>
+
+        |
+
+        <a href="{% url 'profile_delete' profile.pk %}">
+            Delete
+        </a>
+    </div>
+{% empty %}
+    <p>You have not created any profiles yet.</p>
+{% endfor %}

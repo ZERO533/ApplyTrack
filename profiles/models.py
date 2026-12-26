@@ -1,32 +1,13 @@
+
 from django.conf import settings
 from django.db import models
 from django.core.exceptions import ValidationError
 from django.core.validators import FileExtensionValidator
+import zipfile
+from io import BytesIO
 
 
 class JobSearchProfile(models.Model):
-    
-    def clean(self):
-        errors = {}
-
-        if self.preferred_resume_id:
-            if self.preferred_resume.user_id != self.user_id:
-                errors['preferred_resume'] = (
-                    'You can only select your own resume.'
-                )
-
-        if self.pk:
-            invalid_skills = self.skills.exclude(
-                user_id=self.user_id
-            )
-
-            if invalid_skills.exists():
-                errors['skills'] = (
-                    'You can only select your own skills.'
-                )
-
-        if errors:
-            raise ValidationError(errors)
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -79,7 +60,7 @@ class JobSearchProfile(models.Model):
         ],
         default='FLEXIBLE'
     )
-    
+
     preferred_resume = models.ForeignKey(
         'UserResume',
         on_delete=models.SET_NULL,
@@ -87,7 +68,7 @@ class JobSearchProfile(models.Model):
         blank=True,
         related_name='preferred_by_profiles'
     )
-    
+
     required_keyword_match = models.CharField(
         max_length=5,
         choices=[
@@ -104,14 +85,16 @@ class JobSearchProfile(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     updated_at = models.DateTimeField(auto_now=True)
-    
+
     class Meta:
         constraints = [
             models.CheckConstraint(
                 condition=(
-                    models.Q(salary_minimum__isnull=True) |
-                    models.Q(salary_maximum__isnull=True) |
-                    models.Q(salary_maximum__gte=models.F('salary_minimum'))
+                    models.Q(salary_minimum__isnull=True)
+                    | models.Q(salary_maximum__isnull=True)
+                    | models.Q(
+                        salary_maximum__gte=models.F('salary_minimum')
+                    )
                 ),
                 name='valid_profile_salary_range'
             ),
@@ -121,10 +104,32 @@ class JobSearchProfile(models.Model):
             )
         ]
 
+    def clean(self):
+        super().clean()
+
+        errors = {}
+
+        if self.preferred_resume_id:
+            if self.preferred_resume.user_id != self.user_id:
+                errors['preferred_resume'] = (
+                    'You can only select your own resume.'
+                )
+
+        if self.pk:
+            invalid_skills = self.skills.exclude(
+                user_id=self.user_id
+            )
+
+            if invalid_skills.exists():
+                errors['skills'] = (
+                    'You can only select your own skills.'
+                )
+
+        if errors:
+            raise ValidationError(errors)
+
     def __str__(self):
         return self.profile_name
-
-
 
 
 class Skill(models.Model):
@@ -147,7 +152,8 @@ class Skill(models.Model):
 
     def __str__(self):
         return self.name
-    
+
+
 class ProfileKeyword(models.Model):
 
     KEYWORD_TYPES = [
@@ -179,6 +185,7 @@ class ProfileKeyword(models.Model):
 
     def __str__(self):
         return f"{self.keyword} ({self.keyword_type})"
+
 
 class ProfileLocation(models.Model):
 
@@ -216,6 +223,7 @@ class ProfileLocation(models.Model):
 
         return f"{self.city}, {self.country}"
 
+
 class ProfileJobTitle(models.Model):
 
     profile = models.ForeignKey(
@@ -236,6 +244,7 @@ class ProfileJobTitle(models.Model):
 
     def __str__(self):
         return self.title
+
 
 class ProfileJobType(models.Model):
 
@@ -270,6 +279,7 @@ class ProfileJobType(models.Model):
     def __str__(self):
         return self.get_job_type_display()
 
+
 class ProfileExperienceLevel(models.Model):
 
     EXPERIENCE_LEVELS = [
@@ -303,6 +313,7 @@ class ProfileExperienceLevel(models.Model):
     def __str__(self):
         return self.get_experience_level_display()
 
+
 class ProfileWorkMode(models.Model):
 
     WORK_MODES = [
@@ -332,7 +343,8 @@ class ProfileWorkMode(models.Model):
 
     def __str__(self):
         return self.get_work_mode_display()
-    
+
+
 class ProfileCareerField(models.Model):
 
     profile = models.ForeignKey(
@@ -397,17 +409,21 @@ class UserEducation(models.Model):
         max_length=15,
         choices=EDUCATION_STATUS
     )
+
     class Meta:
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(graduation_year__isnull=True) |
-                models.Q(graduation_year__gte=1950),
+                condition=(
+                    models.Q(graduation_year__isnull=True)
+                    | models.Q(graduation_year__gte=1950)
+                ),
                 name='valid_education_graduation_year'
             )
         ]
 
     def __str__(self):
         return f"{self.degree} - {self.institution}"
+
 
 def validate_resume_size(file):
     max_size = 5 * 1024 * 1024
@@ -416,7 +432,41 @@ def validate_resume_size(file):
         raise ValidationError(
             'Resume file must be 5 MB or smaller.'
         )
+def validate_resume_file_type(file):
+    file.seek(0)
 
+    file_header = file.read(8)
+
+    file.seek(0)
+
+    # Check PDF signature
+    if file_header.startswith(b"%PDF-"):
+        return
+
+    # Check DOC signature
+    if file_header.startswith(bytes.fromhex("D0CF11E0A1B11AE1")):
+        return
+
+    # Check DOCX structure
+    try:
+        file_content = file.read()
+        file.seek(0)
+
+        with zipfile.ZipFile(BytesIO(file_content)) as archive:
+            required_files = {
+                "[Content_Types].xml",
+                "word/document.xml",
+            }
+
+            if required_files.issubset(set(archive.namelist())):
+                return
+
+    except (zipfile.BadZipFile, OSError):
+        pass
+
+    raise ValidationError(
+        "The uploaded file is not a valid PDF, DOC, or DOCX document."
+    )
 
 class UserResume(models.Model):
 
@@ -426,9 +476,7 @@ class UserResume(models.Model):
         related_name='resumes'
     )
 
-    resume_name = models.CharField(
-        max_length=100
-    )
+    resume_name = models.CharField(max_length=100)
 
     resume_file = models.FileField(
         upload_to='resumes/',
@@ -436,7 +484,8 @@ class UserResume(models.Model):
             FileExtensionValidator(
                 allowed_extensions=['pdf', 'doc', 'docx']
             ),
-            validate_resume_size
+            validate_resume_size,
+            validate_resume_file_type,
         ]
     )
 
@@ -463,7 +512,9 @@ class UserResume(models.Model):
 
         if self.resume_name and not self.resume_name.strip():
             raise ValidationError({
-                'resume_name': 'Resume name cannot contain only spaces.'
+                'resume_name': (
+                    'Resume name cannot contain only spaces.'
+                )
             })
 
     def __str__(self):
