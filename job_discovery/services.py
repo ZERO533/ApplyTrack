@@ -1,0 +1,103 @@
+from django.core.exceptions import ValidationError
+from django.core.validators import URLValidator
+
+
+
+class JobImportError(Exception):
+    pass
+
+
+def validate_job_data(job_data):
+
+    if not isinstance(job_data, dict):
+        raise JobImportError("Job data must be a dictionary.")
+
+    required_fields = [
+        "title",
+        "company_name",
+        "job_url",
+        "source",
+    ]
+
+    for field in required_fields:
+
+        value = job_data.get(field)
+
+        if not isinstance(value, str) or not value.strip():
+            raise JobImportError(
+                f"Missing or invalid required field: {field}"
+            )
+
+    validate_url = URLValidator()
+
+    try:
+        validate_url(job_data["job_url"])
+    except ValidationError:
+        raise JobImportError("Invalid job URL.")
+    optional_text_fields = {
+        "description": None,
+        "location": 255,
+        "external_id": 255,
+        }
+
+    for field, max_length in optional_text_fields.items():
+
+        value = job_data.get(field)
+
+        if value is not None and not isinstance(value, str):
+            raise JobImportError(
+                f"Invalid data type for field: {field}"
+            )
+
+        if max_length and value and len(value) > max_length:
+            raise JobImportError(
+                f"{field} exceeds maximum length of {max_length}."
+            )
+
+    field_limits = {
+        "title": 255,
+        "company_name": 255,
+        "job_url": 1000,
+        "source": 100,
+    }
+
+    for field, max_length in field_limits.items():
+
+        if len(job_data[field]) > max_length:
+            raise JobImportError(
+                f"{field} exceeds maximum length of {max_length}."
+            )
+    return True
+
+
+def normalize_job_data(job_data):
+
+    normalized_data = job_data.copy()
+
+    text_fields = [
+        "title",
+        "company_name",
+        "job_url",
+        "source",
+        "location",
+        "external_id",
+    ]
+
+    for field in text_fields:
+
+        value = normalized_data.get(field)
+
+        if isinstance(value, str):
+            normalized_data[field] = value.strip()
+
+    return normalized_data
+
+
+
+def prepare_job_data(job_data):
+
+    normalized_data = normalize_job_data(job_data)
+
+    validate_job_data(normalized_data)
+
+    return normalized_data
