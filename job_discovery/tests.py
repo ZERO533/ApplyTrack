@@ -1,9 +1,7 @@
 
 from django.test import TestCase
 from django.db import IntegrityError, transaction
-from .services import validate_job_data, JobImportError
-from .services import (validate_job_data,normalize_job_data,JobImportError,)
-from .services import (validate_job_data,normalize_job_data,prepare_job_data,JobImportError)
+from .services import (validate_job_data,normalize_job_data,prepare_job_data,import_job,JobImportError)
 from .models import JobListing
 
 
@@ -367,3 +365,202 @@ class JobDataPreparationTests(TestCase):
 
         self.assertEqual(job_data["title"], " Python Developer ")
         self.assertEqual(job_data["source"], " API_A ")
+
+
+class JobImportTests(TestCase):
+
+    def test_import_creates_new_job(self):
+
+        job_data = {
+            "title": "Python Developer",
+            "company_name": "ABC Technologies",
+            "description": "Looking for a Python developer.",
+            "location": "Kolkata",
+            "job_url": "https://example.com/jobs/123",
+            "source": "API_A",
+            "external_id": "123",
+        }
+
+        job = import_job(job_data)
+
+        self.assertEqual(JobListing.objects.count(), 1)
+        self.assertEqual(job.title, "Python Developer")
+        self.assertEqual(job.company_name, "ABC Technologies")
+        self.assertEqual(job.source, "API_A")
+        self.assertEqual(job.external_id, "123")
+
+    def test_import_updates_existing_job(self):
+
+        job_data = {
+            "title": "Python Developer",
+            "company_name": "ABC Technologies",
+            "job_url": "https://example.com/jobs/123",
+            "source": "API_A",
+            "external_id": "123",
+        }
+
+        import_job(job_data)
+
+        updated_data = job_data.copy()
+        updated_data["title"] = "Senior Python Developer"
+
+        job = import_job(updated_data)
+
+        self.assertEqual(JobListing.objects.count(), 1)
+        self.assertEqual(job.title, "Senior Python Developer")
+
+    def test_import_updates_job_without_external_id(self):
+
+        job_data = {
+            "title": "Python Developer",
+            "company_name": "ABC Technologies",
+            "job_url": "https://example.com/jobs/456",
+            "source": "API_A",
+        }
+
+        import_job(job_data)
+
+        updated_data = job_data.copy()
+        updated_data["title"] = "Django Developer"
+
+        job = import_job(updated_data)
+
+        self.assertEqual(JobListing.objects.count(), 1)
+        self.assertEqual(job.title, "Django Developer")
+
+
+
+    def test_invalid_job_data_is_not_saved(self):
+
+        job_data = {
+            "title": "",
+            "company_name": "ABC Technologies",
+            "job_url": "https://example.com/jobs/123",
+            "source": "API_A",
+        }
+
+        with self.assertRaises(JobImportError):
+            import_job(job_data)
+
+        self.assertEqual(JobListing.objects.count(), 0)
+
+
+
+
+    # Test 5: Same external ID from different sources
+    def test_same_external_id_from_different_sources_creates_separate_jobs(self):
+
+        job_data = {
+            "title": "Python Developer",
+            "company_name": "ABC Technologies",
+            "job_url": "https://example.com/jobs/123",
+            "source": "API_A",
+            "external_id": "123",
+        }
+
+        import_job(job_data)
+
+        second_job_data = job_data.copy()
+        second_job_data["source"] = "API_B"
+        second_job_data["job_url"] = "https://example.org/jobs/123"
+
+        import_job(second_job_data)
+
+        self.assertEqual(JobListing.objects.count(), 2)
+
+
+    # Test 6: Same URL from different sources
+    def test_same_url_from_different_sources_creates_separate_jobs(self):
+
+        job_data = {
+            "title": "Python Developer",
+            "company_name": "ABC Technologies",
+            "job_url": "https://example.com/jobs/123",
+            "source": "API_A",
+        }
+
+        import_job(job_data)
+
+        second_job_data = job_data.copy()
+        second_job_data["source"] = "API_B"
+
+        import_job(second_job_data)
+
+        self.assertEqual(JobListing.objects.count(), 2)
+
+
+    # Test 7: Missing optional fields
+    def test_import_succeeds_with_missing_optional_fields(self):
+
+        job_data = {
+            "title": "Python Developer",
+            "company_name": "ABC Technologies",
+            "job_url": "https://example.com/jobs/123",
+            "source": "API_A",
+        }
+
+        job = import_job(job_data)
+
+        self.assertEqual(JobListing.objects.count(), 1)
+        self.assertEqual(job.title, "Python Developer")
+        self.assertEqual(job.external_id, None)
+
+
+    # Test 8: Re-importing unchanged job
+    def test_reimporting_unchanged_job_does_not_create_duplicate(self):
+
+        job_data = {
+            "title": "Python Developer",
+            "company_name": "ABC Technologies",
+            "job_url": "https://example.com/jobs/123",
+            "source": "API_A",
+            "external_id": "123",
+        }
+
+        first_job = import_job(job_data)
+        second_job = import_job(job_data)
+
+        self.assertEqual(JobListing.objects.count(), 1)
+        self.assertEqual(first_job.pk, second_job.pk)
+
+
+    # Test 9: Update company name and location
+    def test_import_updates_company_and_location(self):
+
+        job_data = {
+            "title": "Python Developer",
+            "company_name": "ABC Technologies",
+            "location": "Kolkata",
+            "job_url": "https://example.com/jobs/123",
+            "source": "API_A",
+            "external_id": "123",
+        }
+
+        import_job(job_data)
+
+        updated_data = job_data.copy()
+        updated_data["company_name"] = "XYZ Technologies"
+        updated_data["location"] = "Bengaluru"
+
+        job = import_job(updated_data)
+
+        self.assertEqual(JobListing.objects.count(), 1)
+        self.assertEqual(job.company_name, "XYZ Technologies")
+        self.assertEqual(job.location, "Bengaluru")
+
+
+    # Test 10: Explicit None external ID
+    def test_import_with_none_external_id(self):
+
+        job_data = {
+            "title": "Python Developer",
+            "company_name": "ABC Technologies",
+            "job_url": "https://example.com/jobs/123",
+            "source": "API_A",
+            "external_id": None,
+        }
+
+        job = import_job(job_data)
+
+        self.assertEqual(JobListing.objects.count(), 1)
+        self.assertIsNone(job.external_id)

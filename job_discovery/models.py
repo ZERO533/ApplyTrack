@@ -35,8 +35,7 @@ class JobListing(models.Model):
 
 
     is_active = models.BooleanField(default=True)
-    
-    
+
     class Meta:
         constraints = [
             models.UniqueConstraint(
@@ -46,8 +45,18 @@ class JobListing(models.Model):
                     & ~models.Q(external_id="")
                 ),
                 name="unique_job_source_external_id",
-            )
+            ),
+
+            models.UniqueConstraint(
+                fields=["source", "job_url"],
+                condition=(
+                    models.Q(external_id__isnull=True)
+                    | models.Q(external_id="")
+                ),
+                name="unique_job_source_url_without_external_id",
+            ),
         ]
+
 
     def __str__(self):
         return f"{self.title} - {self.company_name}"

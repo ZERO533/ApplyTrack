@@ -1,6 +1,6 @@
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
-
+from .models import JobListing
 
 
 class JobImportError(Exception):
@@ -101,3 +101,43 @@ def prepare_job_data(job_data):
     validate_job_data(normalized_data)
 
     return normalized_data
+
+
+def import_job(job_data):
+    prepared_data = prepare_job_data(job_data)
+
+    allowed_fields = [
+        "title",
+        "company_name",
+        "description",
+        "location",
+        "job_url",
+        "source",
+        "external_id",
+    ]
+
+    job_fields = {}
+
+    for field in allowed_fields:
+        if field in prepared_data:
+            job_fields[field] = prepared_data[field]
+
+    external_id = job_fields.get("external_id")
+
+    if external_id:
+        lookup_fields = {
+            "source": job_fields["source"],
+            "external_id": external_id,
+        }
+    else:
+        lookup_fields = {
+            "source": job_fields["source"],
+            "job_url": job_fields["job_url"],
+        }
+
+    job, _ = JobListing.objects.update_or_createq(
+        **lookup_fields,
+        defaults=job_fields,
+    )
+
+    return job
