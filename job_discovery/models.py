@@ -60,3 +60,53 @@ class JobListing(models.Model):
 
     def __str__(self):
         return f"{self.title} - {self.company_name}"
+
+
+
+
+class ProfileJobMatch(models.Model):
+
+    STATUS_CHOICES = [
+        ("NEW", "New"),
+        ("SAVED", "Saved"),
+        ("DISMISSED", "Dismissed"),
+    ]
+
+    profile = models.ForeignKey(
+        "profiles.JobSearchProfile",
+        on_delete=models.CASCADE,
+        related_name="job_matches",
+    )
+
+    job_listing = models.ForeignKey(
+        "job_discovery.JobListing",
+        on_delete=models.CASCADE,
+        related_name="profile_matches",
+    )
+
+    match_score = models.PositiveSmallIntegerField()
+
+    match_reasons = models.JSONField(default=list, blank=True)
+
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default="NEW",
+    )
+
+    calculated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["profile", "job_listing"],
+                name="unique_profile_job_match",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(match_score__gte=0, match_score__lte=100),
+                name="profile_job_match_score_0_100",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.profile.profile_name} - {self.job_listing.title}"

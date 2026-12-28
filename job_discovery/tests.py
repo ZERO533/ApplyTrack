@@ -3,6 +3,9 @@ from django.test import TestCase
 from django.db import IntegrityError, transaction
 from .services import (validate_job_data,normalize_job_data,prepare_job_data,import_job,JobImportError)
 from .models import JobListing
+from .matching import match_keywords
+from profiles.models import JobSearchProfile, ProfileKeyword ,Skill
+from django.contrib.auth import get_user_model
 
 
 class JobListingTests(TestCase):
@@ -564,3 +567,191 @@ class JobImportTests(TestCase):
 
         self.assertEqual(JobListing.objects.count(), 1)
         self.assertIsNone(job.external_id)
+
+
+class KeywordMatchingTests(TestCase):
+
+    def setUp(self):
+
+        User = get_user_model()
+
+        self.user = User.objects.create_user(
+            username="testuser",
+            password="testpassword123",
+        )
+
+        self.profile = JobSearchProfile.objects.create(
+            user=self.user,
+            profile_name="Python Developer",
+        )
+
+    def test_required_keyword_matches(self):
+
+        ProfileKeyword.objects.create(
+            profile=self.profile,
+            keyword="Python",
+            keyword_type="REQUIRED",
+        )
+
+        result = match_keywords(
+            self.profile,
+            "We are looking for a Python developer.",
+        )
+
+        self.assertTrue(result["matched"])
+        self.assertIn("Required keyword matched: Python", result["reasons"])
+
+    def test_missing_required_keyword_rejects_job(self):
+
+        ProfileKeyword.objects.create(
+            profile=self.profile,
+            keyword="Python",
+            keyword_type="REQUIRED",
+        )
+
+        result = match_keywords(
+            self.profile,
+            "We are looking for a Java developer.",
+        )
+
+        self.assertFalse(result["matched"])
+        self.assertEqual(result["score"], 0)
+
+    def test_excluded_keyword_rejects_job(self):
+
+        ProfileKeyword.objects.create(
+            profile=self.profile,
+            keyword="Senior",
+            keyword_type="EXCLUDED",
+        )
+
+        result = match_keywords(
+            self.profile,
+            "Senior Python Developer required.",
+        )
+
+        self.assertFalse(result["matched"])
+
+    def test_preferred_keyword_adds_score(self):
+
+        ProfileKeyword.objects.create(
+            profile=self.profile,
+            keyword="Django",
+            keyword_type="PREFERRED",
+        )
+
+        result = match_keywords(
+            self.profile,
+            "Python and Django developer required.",
+        )
+
+        self.assertTrue(result["matched"])
+        self.assertEqual(result["score"], 20)
+    def test_all_required_keywords_must_match(self):
+
+        self.profile.required_keyword_match = "ALL"
+        self.profile.save()
+
+        ProfileKeyword.objects.create(
+            profile=self.profile,
+            keyword="Python",
+            keyword_type="REQUIRED",
+        )
+
+        ProfileKeyword.objects.create(
+            profile=self.profile,
+            keyword="Django",
+            keyword_type="REQUIRED",
+        )
+
+        result = match_keywords(
+            self.profile,
+            "Python developer required.",
+        )
+
+        self.assertFalse(result["matched"])
+
+    def test_any_required_keyword_can_match(self):
+
+        self.profile.required_keyword_match = "ANY"
+        self.profile.save()
+
+        ProfileKeyword.objects.create(
+            profile=self.profile,
+            keyword="Python",
+            keyword_type="REQUIRED",
+        )
+
+        ProfileKeyword.objects.create(
+            profile=self.profile,
+            keyword="Django",
+            keyword_type="REQUIRED",
+        )
+
+        result = match_keywords(
+            self.profile,
+            "Python developer required.",
+        )
+
+        self.assertTrue(result["matched"])
+
+
+
+
+class SkillMatchingTests(TestCase):
+
+    def setUp(self):
+
+        User = get_user_model()
+
+        self.user = User.objects.create_user(
+            username="skilluser",
+            password="testpassword123",
+        )
+
+        self.profile = JobSearchProfile.objects.create(
+            user=self.user,
+            profile_name="Backend Developer",
+        )
+
+        Skill.objects.create(
+            user=self.user,
+            name="Python",
+        )
+
+        Skill.objects.create(
+            user=self.user,
+            name="Django",
+        )
+
+        self.profile.skills.set(
+            Skill.objects.filter(user=self.user)
+        )
+
+    def test_matching_skills_are_detected(self):
+
+        from .matching import match_skills
+
+        result = match_skills(
+            self.profile,
+            "Python and Django developer required.",
+        )
+
+        self.assertEqual(
+            result["matched_skills"],
+            ["Python", "Django"],
+        )
+
+        self.assertEqual(result["score"], 20)
+
+    def test_unmatched_skills_are_not_counted(self):
+
+        from .matching import match_skills
+
+        result = match_skills(
+            self.profile,
+            "Java developer required.",
+        )
+
+        self.assertEqual(result["matched_skills"], [])
+        self.assertEqual(result["score"], 0)

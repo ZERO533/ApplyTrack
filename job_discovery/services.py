@@ -135,7 +135,7 @@ def import_job(job_data):
             "job_url": job_fields["job_url"],
         }
 
-    job, _ = JobListing.objects.update_or_createq(
+    job, _ = JobListing.objects.update_or_create(
         **lookup_fields,
         defaults=job_fields,
     )
