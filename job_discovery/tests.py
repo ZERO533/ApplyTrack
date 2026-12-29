@@ -3,8 +3,8 @@ from django.test import TestCase
 from django.db import IntegrityError, transaction
 from .services import (validate_job_data,normalize_job_data,prepare_job_data,import_job,JobImportError)
 from .models import JobListing
-from .matching import match_keywords
-from profiles.models import JobSearchProfile, ProfileKeyword ,Skill
+from .matching import match_keywords,match_job_titles,match_locations,match_career_fields
+from profiles.models import JobSearchProfile, ProfileKeyword ,Skill , ProfileJobTitle, ProfileLocation,ProfileCareerField
 from django.contrib.auth import get_user_model
 
 
@@ -646,7 +646,7 @@ class KeywordMatchingTests(TestCase):
         )
 
         self.assertTrue(result["matched"])
-        self.assertEqual(result["score"], 20)
+        self.assertEqual(result["score"], 30)
     def test_all_required_keywords_must_match(self):
 
         self.profile.required_keyword_match = "ALL"
@@ -695,6 +695,59 @@ class KeywordMatchingTests(TestCase):
 
         self.assertTrue(result["matched"])
 
+    def test_required_and_preferred_keywords_have_separate_scores(self):
+
+        ProfileKeyword.objects.create(
+            profile=self.profile,
+            keyword="Python",
+            keyword_type="REQUIRED",
+        )
+
+        ProfileKeyword.objects.create(
+            profile=self.profile,
+            keyword="Django",
+            keyword_type="PREFERRED",
+        )
+
+        result = match_keywords(
+            self.profile,
+            "Python developer required.",
+        )
+
+        self.assertTrue(result["matched"])
+        self.assertEqual(result["score"], 20)
+
+    def test_any_required_keyword_gets_proportional_score(self):
+
+        self.profile.required_keyword_match = "ANY"
+        self.profile.save()
+
+        ProfileKeyword.objects.create(
+            profile=self.profile,
+            keyword="Python",
+            keyword_type="REQUIRED",
+        )
+
+        ProfileKeyword.objects.create(
+            profile=self.profile,
+            keyword="Django",
+            keyword_type="REQUIRED",
+        )
+
+        ProfileKeyword.objects.create(
+            profile=self.profile,
+            keyword="PostgreSQL",
+            keyword_type="PREFERRED",
+        )
+
+        result = match_keywords(
+            self.profile,
+            "Python developer required.",
+        )
+
+        self.assertTrue(result["matched"])
+        self.assertEqual(result["score"], 10)
+
 
 
 
@@ -742,7 +795,7 @@ class SkillMatchingTests(TestCase):
             ["Python", "Django"],
         )
 
-        self.assertEqual(result["score"], 20)
+        self.assertEqual(result["score"], 30)
 
     def test_unmatched_skills_are_not_counted(self):
 
@@ -754,4 +807,227 @@ class SkillMatchingTests(TestCase):
         )
 
         self.assertEqual(result["matched_skills"], [])
+        self.assertEqual(result["score"], 0)
+
+
+class JobTitleMatchingTests(TestCase):
+
+    def setUp(self):
+
+        User = get_user_model()
+
+        self.user = User.objects.create_user(
+            username="titleuser",
+            password="testpassword123",
+        )
+
+        self.profile = JobSearchProfile.objects.create(
+            user=self.user,
+            profile_name="Python Developer",
+        )
+
+    def test_matching_job_title_is_detected(self):
+
+        ProfileJobTitle.objects.create(
+            profile=self.profile,
+            title="Python Developer",
+        )
+
+        result = match_job_titles(
+            self.profile,
+            "Python Developer",
+        )
+
+        self.assertTrue(result["matched"])
+        self.assertEqual(result["score"], 20)
+        self.assertIn("Python Developer", result["matched_titles"])
+
+    def test_non_matching_job_title_does_not_reject_job(self):
+
+        result = match_job_titles(
+            self.profile,
+            "Frontend Developer",
+        )
+
+        self.assertTrue(result["matched"])
+        self.assertEqual(result["score"], 0)
+        self.assertEqual(result["reasons"], [])
+
+    def test_empty_target_titles_do_not_reject_job(self):
+
+        result = match_job_titles(
+            self.profile,
+            "Java Developer",
+        )
+
+        self.assertTrue(result["matched"])
+        self.assertEqual(result["score"], 0)
+
+
+class LocationMatchingTests(TestCase):
+
+    def setUp(self):
+
+        User = get_user_model()
+
+        self.user = User.objects.create_user(
+            username="locationuser",
+            password="testpassword123",
+        )
+
+        self.profile = JobSearchProfile.objects.create(
+            user=self.user,
+            profile_name="Backend Developer",
+        )
+
+    def test_matching_city_and_country(self):
+
+        ProfileLocation.objects.create(
+            profile=self.profile,
+            city="Kolkata",
+            country="India",
+        )
+
+        result = match_locations(
+            self.profile,
+            "Kolkata, India",
+        )
+
+        self.assertTrue(result["matched"])
+        self.assertEqual(result["score"], 10)
+
+    def test_non_matching_location_is_rejected(self):
+
+        ProfileLocation.objects.create(
+            profile=self.profile,
+            city="Kolkata",
+            country="India",
+        )
+
+        result = match_locations(
+            self.profile,
+            "London, United Kingdom",
+        )
+
+        self.assertFalse(result["matched"])
+
+    def test_empty_location_preferences_accept_job(self):
+
+        result = match_locations(
+            self.profile,
+            "London, United Kingdom",
+        )
+
+        self.assertTrue(result["matched"])
+
+    def test_missing_job_location_does_not_reject_job(self):
+
+        ProfileLocation.objects.create(
+            profile=self.profile,
+            city="Kolkata",
+            country="India",
+        )
+
+        result = match_locations(
+            self.profile,
+            "",
+        )
+
+        self.assertTrue(result["matched"])
+
+    def test_remote_preference_matches_remote_job(self):
+
+        ProfileLocation.objects.create(
+            profile=self.profile,
+            city="",
+            country="India",
+            is_remote=True,
+        )
+
+        result = match_locations(
+            self.profile,
+            "Remote, India",
+        )
+
+        self.assertTrue(result["matched"])
+        self.assertEqual(result["score"], 10)
+
+    def test_international_remote_accepts_other_country(self):
+
+        ProfileLocation.objects.create(
+            profile=self.profile,
+            city="",
+            country="India",
+            is_remote=True,
+            is_international=True,
+        )
+
+        result = match_locations(
+            self.profile,
+            "Remote, United States",
+        )
+
+        self.assertTrue(result["matched"])
+
+
+
+
+class CareerFieldMatchingTests(TestCase):
+
+    def setUp(self):
+
+        User = get_user_model()
+
+        self.user = User.objects.create_user(
+            username="careeruser",
+            password="testpassword123",
+        )
+
+        self.profile = JobSearchProfile.objects.create(
+            user=self.user,
+            profile_name="Backend Developer",
+        )
+
+    def test_matching_career_field_is_detected(self):
+
+        ProfileCareerField.objects.create(
+            profile=self.profile,
+            field_name="Backend Development",
+        )
+
+        result = match_career_fields(
+            self.profile,
+            "We need a Backend Development engineer.",
+        )
+
+        self.assertTrue(result["matched"])
+        self.assertEqual(result["score"], 10)
+        self.assertIn(
+            "Backend Development",
+            result["matched_fields"],
+        )
+
+    def test_non_matching_career_field_does_not_reject_job(self):
+
+        ProfileCareerField.objects.create(
+            profile=self.profile,
+            field_name="Backend Development",
+        )
+
+        result = match_career_fields(
+            self.profile,
+            "We need a Graphic Designer.",
+        )
+
+        self.assertTrue(result["matched"])
+        self.assertEqual(result["score"], 0)
+
+    def test_empty_career_fields_do_not_reject_job(self):
+
+        result = match_career_fields(
+            self.profile,
+            "We need a Graphic Designer.",
+        )
+
+        self.assertTrue(result["matched"])
         self.assertEqual(result["score"], 0)
