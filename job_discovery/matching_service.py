@@ -10,11 +10,17 @@ from django.utils import timezone
 
 def get_active_profiles():
     """
-    Return all active job-search profiles.
+    Return active profiles with all matching preferences preloaded.
     """
 
     return JobSearchProfile.objects.filter(
         is_active=True
+    ).prefetch_related(
+        "skills",
+        "keywords",
+        "job_titles",
+        "locations",
+        "career_fields",
     )
 
 
@@ -78,47 +84,66 @@ def save_new_matches(matching_results):
 
 def update_existing_matches(matching_results):
 
-    profile_ids = {
-        result["profile"].id
-        for result in matching_results
-    }
-
-    job_ids = {
-        result["job"].id
-        for result in matching_results
-    }
-
-    existing_matches = ProfileJobMatch.objects.filter(
-        profile_id__in=profile_ids,
-        job_listing_id__in=job_ids,
-    )
-
-    match_lookup = {
-        (match.profile_id, match.job_listing_id): match
-        for match in existing_matches
-    }
+    if not matching_results:
+        return 0
 
     updated_matches = []
 
-    for result in matching_results:
+    # Step 1: Process matching results in batches.
+    batch_size = 1000
 
-        key = (
-            result["profile"].id,
-            result["job"].id,
+    for start in range(0, len(matching_results), batch_size):
+
+        batch = matching_results[start:start + batch_size]
+
+        profile_job_pairs = {
+            (
+                result["profile"].id,
+                result["job"].id,
+            )
+            for result in batch
+        }
+
+        # Step 2: Fetch only exact profile-job combinations.
+        pair_conditions = Q()
+
+        for profile_id, job_id in profile_job_pairs:
+            pair_conditions |= Q(
+                profile_id=profile_id,
+                job_listing_id=job_id,
+            )
+
+        existing_matches = ProfileJobMatch.objects.filter(
+            pair_conditions
         )
 
-        match = match_lookup.get(key)
+        # Step 3: Create lookup using exact profile-job pairs.
+        match_lookup = {
+            (match.profile_id, match.job_listing_id): match
+            for match in existing_matches
+        }
 
-        if match is None:
-            continue
+        # Step 4: Update matching records in memory.
+        for result in batch:
 
-        match.match_score = result["score"]
-        match.match_reasons = result["reasons"]
-        match.is_eligible = True
-        match.calculated_at = timezone.now()
+            key = (
+                result["profile"].id,
+                result["job"].id,
+            )
 
-        updated_matches.append(match)
+            match = match_lookup.get(key)
 
+            if match is None:
+                continue
+
+            match.match_score = result["score"]
+            match.match_reasons = result["reasons"]
+            match.is_eligible = True
+            match.calculated_at = timezone.now()
+
+            updated_matches.append(match)
+
+    # Step 5: Save all updated records in batches.
     if updated_matches:
 
         ProfileJobMatch.objects.bulk_update(
@@ -145,10 +170,40 @@ def mark_ineligible_matches():
         Q(profile__is_active=False)
         | Q(job_listing__is_active=False)
     )
+    updated_count = inactive_matches.update(
+        is_eligible=False,
+        calculated_at=timezone.now(),
+    )
 
-    for match in inactive_matches:
+
+    # Step 2: Check active profile and job combinations.
+    existing_matches = ProfileJobMatch.objects.filter(
+        is_eligible=True,
+        profile__is_active=True,
+        job_listing__is_active=True,
+    ).select_related(
+        "profile",
+        "job_listing",
+    ).prefetch_related(
+        "profile__skills",
+        "profile__keywords",
+        "profile__job_titles",
+        "profile__locations",
+        "profile__career_fields",
+    )
+
+    for match in existing_matches:
+
+        result = calculate_job_match(
+            match.profile,
+            match.job_listing,
+        )
+
+        if result["matched"]:
+            continue
 
         match.is_eligible = False
+        match.calculated_at = timezone.now()
 
         match.save(
             update_fields=[
@@ -158,42 +213,6 @@ def mark_ineligible_matches():
         )
 
         updated_count += 1
-
-    # Step 2: Check active profile and job combinations.
-    profiles = get_active_profiles()
-    jobs = get_active_jobs()
-
-    for profile in profiles:
-
-        for job in jobs:
-
-            result = calculate_job_match(
-                profile,
-                job,
-            )
-
-            if result["matched"]:
-                continue
-
-            match = ProfileJobMatch.objects.filter(
-                profile=profile,
-                job_listing=job,
-                is_eligible=True,
-            ).first()
-
-            if match is None:
-                continue
-
-            match.is_eligible = False
-
-            match.save(
-                update_fields=[
-                    "is_eligible",
-                    "calculated_at",
-                ]
-            )
-
-            updated_count += 1
 
     return updated_count
 

@@ -315,6 +315,11 @@ def calculate_job_match(profile, job_listing):
 
     job_text = job_listing.description or ""
     job_location = job_listing.location or ""
+    positive_keywords = [
+        keyword
+        for keyword in profile.keywords.all()
+        if keyword.keyword_type in ["REQUIRED", "PREFERRED"]
+    ]
 
     # 1. Match keywords.
     # Do not reject a job when its description is missing.
@@ -367,16 +372,18 @@ def calculate_job_match(profile, job_listing):
     available_points = 0
 
     # Skills: 30 points.
-    if profile.skills.exists() and job_text.strip():
+    if profile.skills.all() and job_text.strip():
         earned_points += skill_result["score"]
         available_points += 30
 
     # Keywords: 30 points.
-    positive_keywords = profile.keywords.filter(
-        keyword_type__in=["REQUIRED", "PREFERRED"]
-    )
+    positive_keywords = [
+        keyword
+        for keyword in profile.keywords.all()
+        if keyword.keyword_type in ["REQUIRED", "PREFERRED"]
+    ]
 
-    if positive_keywords.exists() and job_text.strip():
+    if positive_keywords and job_text.strip():
         earned_points += keyword_result["score"]
         available_points += 30
 
