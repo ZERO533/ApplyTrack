@@ -5,7 +5,7 @@ from .models import JobListing,ProfileJobMatch
 from .matching import calculate_job_match
 from django.db.models import Q
 
-from django.db import transaction
+from django.db import connection, transaction
 from django.utils import timezone
 
 def get_active_profiles():
@@ -61,24 +61,85 @@ def calculate_all_matches():
 
     return matching_results
 
+
 def save_new_matches(matching_results):
 
+    if not matching_results:
+        return 0
+
     created_count = 0
+    batch_size = 1000
+    processed_pairs = set()
 
-    for result in matching_results:
+    for start in range(0, len(matching_results), batch_size):
 
-        match, created = ProfileJobMatch.objects.get_or_create(
-            profile=result["profile"],
-            job_listing=result["job"],
-            defaults={
-                "match_score": result["score"],
-                "match_reasons": result["reasons"],
-                "status": "NEW",
-            },
+        batch = matching_results[start:start + batch_size]
+
+        # Step 1: Remove duplicate profile-job combinations.
+        unique_results = {}
+
+        for result in batch:
+
+            pair = (
+                result["profile"].id,
+                result["job"].id,
+            )
+
+            if pair in processed_pairs:
+                continue
+
+            processed_pairs.add(pair)
+            unique_results[pair] = result
+
+        if not unique_results:
+            continue
+
+        # Step 2: Build conditions for exact profile-job pairs.
+        pair_conditions = Q()
+
+        for profile_id, job_id in unique_results:
+            pair_conditions |= Q(
+                profile_id=profile_id,
+                job_listing_id=job_id,
+            )
+
+        # Step 3: Find existing matches.
+        existing_pairs = set(
+            ProfileJobMatch.objects.filter(
+                pair_conditions
+            ).values_list(
+                "profile_id",
+                "job_listing_id",
+            )
         )
 
-        if created:
-            created_count += 1
+        # Step 4: Prepare only new matches.
+        new_matches = []
+
+        for pair, result in unique_results.items():
+
+            if pair in existing_pairs:
+                continue
+
+            new_matches.append(
+                ProfileJobMatch(
+                    profile=result["profile"],
+                    job_listing=result["job"],
+                    match_score=result["score"],
+                    match_reasons=result["reasons"],
+                    status="NEW",
+                )
+            )
+
+        # Step 5: Insert new matches in bulk.
+        if new_matches:
+
+            ProfileJobMatch.objects.bulk_create(
+                new_matches,
+                batch_size=1000,
+            )
+
+            created_count += len(new_matches)
 
     return created_count
 
@@ -159,9 +220,11 @@ def update_existing_matches(matching_results):
 
     return len(updated_matches)
 
+
 def mark_ineligible_matches():
 
     updated_count = 0
+    batch_size = 500
 
     # Step 1: Handle inactive profiles and jobs.
     inactive_matches = ProfileJobMatch.objects.filter(
@@ -170,13 +233,13 @@ def mark_ineligible_matches():
         Q(profile__is_active=False)
         | Q(job_listing__is_active=False)
     )
+
     updated_count = inactive_matches.update(
         is_eligible=False,
         calculated_at=timezone.now(),
     )
 
-
-    # Step 2: Check active profile and job combinations.
+    # Step 2: Fetch active matches in smaller batches.
     existing_matches = ProfileJobMatch.objects.filter(
         is_eligible=True,
         profile__is_active=True,
@@ -190,7 +253,12 @@ def mark_ineligible_matches():
         "profile__job_titles",
         "profile__locations",
         "profile__career_fields",
+    ).iterator(
+        chunk_size=batch_size,
     )
+
+    # Step 3: Collect rejected matches.
+    rejected_matches = []
 
     for match in existing_matches:
 
@@ -205,19 +273,41 @@ def mark_ineligible_matches():
         match.is_eligible = False
         match.calculated_at = timezone.now()
 
-        match.save(
-            update_fields=[
-                "is_eligible",
-                "calculated_at",
-            ]
+        rejected_matches.append(match)
+
+        # Step 4: Update rejected matches in batches.
+        if len(rejected_matches) >= batch_size:
+
+            ProfileJobMatch.objects.bulk_update(
+                rejected_matches,
+                ["is_eligible", "calculated_at"],
+                batch_size=batch_size,
+            )
+
+            updated_count += len(rejected_matches)
+            rejected_matches.clear()
+
+    # Step 5: Update any remaining rejected matches.
+    if rejected_matches:
+
+        ProfileJobMatch.objects.bulk_update(
+            rejected_matches,
+            ["is_eligible", "calculated_at"],
+            batch_size=batch_size,
         )
 
-        updated_count += 1
+        updated_count += len(rejected_matches)
 
     return updated_count
 
+
 @transaction.atomic
 def run_matching():
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT pg_advisory_xact_lock(%s, %s)",
+            [834721, 1],
+        )
 
     # Step 1: Calculate all accepted matches.
     matching_results = calculate_all_matches()
