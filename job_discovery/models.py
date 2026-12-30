@@ -94,6 +94,8 @@ class ProfileJobMatch(models.Model):
         default="NEW",
     )
 
+    is_eligible = models.BooleanField(default=True)
+
     calculated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

@@ -2,10 +2,19 @@
 from django.test import TestCase
 from django.db import IntegrityError, transaction
 from .services import (validate_job_data,normalize_job_data,prepare_job_data,import_job,JobImportError)
-from .models import JobListing
-from .matching import match_keywords,match_job_titles,match_locations,match_career_fields
+from .models import JobListing, ProfileJobMatch
+from .matching import match_keywords,match_job_titles,match_locations,match_career_fields,calculate_job_match
 from profiles.models import JobSearchProfile, ProfileKeyword ,Skill , ProfileJobTitle, ProfileLocation,ProfileCareerField
 from django.contrib.auth import get_user_model
+from .matching_service import (
+    get_active_profiles,
+    get_active_jobs,
+    calculate_all_matches,
+    save_new_matches,
+    update_existing_matches,
+    mark_ineligible_matches,
+    run_matching,
+)
 
 
 class JobListingTests(TestCase):
@@ -1031,3 +1040,537 @@ class CareerFieldMatchingTests(TestCase):
 
         self.assertTrue(result["matched"])
         self.assertEqual(result["score"], 0)
+
+
+class CalculateJobMatchTests(TestCase):
+
+    def setUp(self):
+        User = get_user_model()
+
+        self.user = User.objects.create_user(
+            username="calculateuser",
+            password="testpassword123",
+        )
+
+        self.profile = JobSearchProfile.objects.create(
+            user=self.user,
+            profile_name="Python Developer",
+        )
+
+        self.job = JobListing.objects.create(
+            title="Python Developer Intern",
+            company_name="ABC Technologies",
+            description="",
+            location="",
+            job_url="https://example.com/calculate-job/1",
+            source="TEST",
+        )
+
+    def test_no_preferences_returns_zero_score(self):
+
+        result = calculate_job_match(
+            self.profile,
+            self.job,
+        )
+
+        self.assertTrue(result["matched"])
+        self.assertEqual(result["score"], 0)
+
+    def test_all_matching_preferences_return_100(self):
+
+        # Add skills.
+        python_skill = Skill.objects.create(
+            user=self.user,
+            name="Python",
+        )
+        self.profile.skills.add(python_skill)
+
+        # Add keywords.
+        ProfileKeyword.objects.create(
+            profile=self.profile,
+            keyword="Django",
+            keyword_type="REQUIRED",
+        )
+
+        ProfileKeyword.objects.create(
+            profile=self.profile,
+            keyword="REST API",
+            keyword_type="PREFERRED",
+        )
+
+        # Add target job title.
+        ProfileJobTitle.objects.create(
+            profile=self.profile,
+            title="Python Developer",
+        )
+
+        # Add location.
+        ProfileLocation.objects.create(
+            profile=self.profile,
+            city="Durgapur",
+            country="India",
+        )
+
+        # Add career field.
+        ProfileCareerField.objects.create(
+            profile=self.profile,
+            field_name="Software Development",
+        )
+
+        # Update job information.
+        self.job.description = (
+            "Python Django REST API Software Development"
+        )
+        self.job.location = "Durgapur, India"
+        self.job.save()
+
+        result = calculate_job_match(
+            self.profile,
+            self.job,
+        )
+
+        self.assertTrue(result["matched"])
+        self.assertEqual(result["score"], 100)
+
+    def test_missing_required_keyword_rejects_job(self):
+
+        ProfileKeyword.objects.create(
+            profile=self.profile,
+            keyword="Django",
+            keyword_type="REQUIRED",
+        )
+
+        self.job.description = "Python backend programming"
+        self.job.save()
+
+        result = calculate_job_match(
+            self.profile,
+            self.job,
+        )
+
+        self.assertFalse(result["matched"])
+        self.assertEqual(result["score"], 0)
+
+    def test_excluded_keyword_rejects_job(self):
+
+        ProfileKeyword.objects.create(
+            profile=self.profile,
+            keyword="Recruitment agency",
+            keyword_type="EXCLUDED",
+        )
+
+        self.job.description = (
+            "Python Developer role through a Recruitment agency"
+        )
+        self.job.save()
+
+        result = calculate_job_match(
+            self.profile,
+            self.job,
+        )
+
+        self.assertFalse(result["matched"])
+        self.assertEqual(result["score"], 0)
+
+    def test_location_mismatch_rejects_job(self):
+
+        ProfileLocation.objects.create(
+            profile=self.profile,
+            city="Durgapur",
+            country="India",
+        )
+
+        self.job.location = "London, United Kingdom"
+        self.job.save()
+
+        result = calculate_job_match(
+            self.profile,
+            self.job,
+        )
+
+        self.assertFalse(result["matched"])
+        self.assertEqual(result["score"], 0)
+
+    def test_missing_description_does_not_reject_job(self):
+
+        Skill.objects.create(
+            user=self.user,
+            name="Python",
+        )
+
+        ProfileKeyword.objects.create(
+            profile=self.profile,
+            keyword="Django",
+            keyword_type="REQUIRED",
+        )
+
+        ProfileCareerField.objects.create(
+            profile=self.profile,
+            field_name="Software Development",
+        )
+
+        ProfileJobTitle.objects.create(
+            profile=self.profile,
+            title="Python Developer",
+        )
+
+        self.job.description = ""
+        self.job.title = "Python Developer Intern"
+        self.job.save()
+
+        result = calculate_job_match(
+            self.profile,
+            self.job,
+        )
+
+        self.assertTrue(result["matched"])
+        self.assertEqual(result["score"], 100)
+
+
+
+
+class MatchingServiceQueryTests(TestCase):
+
+    def setUp(self):
+        User = get_user_model()
+
+        self.user = User.objects.create_user(
+            username="serviceuser",
+            password="testpassword123",
+        )
+
+        self.active_profile = JobSearchProfile.objects.create(
+            user=self.user,
+            profile_name="Python Developer",
+            is_active=True,
+        )
+
+        self.inactive_profile = JobSearchProfile.objects.create(
+            user=self.user,
+            profile_name="Django Developer",
+            is_active=False,
+        )
+
+        self.active_job = JobListing.objects.create(
+            title="Python Developer",
+            company_name="ABC Technologies",
+            job_url="https://example.com/active-job/",
+            source="TEST",
+            is_active=True,
+        )
+
+        self.inactive_job = JobListing.objects.create(
+            title="Django Developer",
+            company_name="XYZ Technologies",
+            job_url="https://example.com/inactive-job/",
+            source="TEST",
+            is_active=False,
+        )
+
+    def test_only_active_profiles_are_returned(self):
+
+        profiles = get_active_profiles()
+
+        self.assertIn(self.active_profile, profiles)
+        self.assertNotIn(self.inactive_profile, profiles)
+
+    def test_only_active_jobs_are_returned(self):
+
+        jobs = get_active_jobs()
+
+        self.assertIn(self.active_job, jobs)
+        self.assertNotIn(self.inactive_job, jobs)
+
+
+    def test_calculate_all_matches_returns_matching_jobs(self):
+
+        self.active_profile.job_titles.create(
+            title="Python Developer"
+        )
+
+        results = calculate_all_matches()
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(
+            results[0]["profile"],
+            self.active_profile,
+        )
+        self.assertEqual(
+            results[0]["job"],
+            self.active_job,
+        )
+
+
+    def test_inactive_profiles_and_jobs_are_not_matched(self):
+
+        self.active_profile.job_titles.create(
+            title="Python Developer"
+        )
+
+        self.inactive_profile.job_titles.create(
+            title="Django Developer"
+        )
+
+        results = calculate_all_matches()
+
+        for result in results:
+            self.assertTrue(result["profile"].is_active)
+            self.assertTrue(result["job"].is_active)
+
+
+    def test_new_matches_are_saved_to_database(self):
+
+        self.active_profile.job_titles.create(
+            title="Python Developer"
+        )
+
+        results = calculate_all_matches()
+
+        created_count = save_new_matches(results)
+
+        self.assertEqual(created_count, 1)
+
+        match = ProfileJobMatch.objects.get(
+            profile=self.active_profile,
+            job_listing=self.active_job,
+        )
+
+        self.assertEqual(match.status, "NEW")
+        self.assertEqual(match.match_score, 100)
+
+
+    def test_existing_matches_are_not_duplicated(self):
+
+        self.active_profile.job_titles.create(
+            title="Python Developer"
+        )
+
+        results = calculate_all_matches()
+
+        first_count = save_new_matches(results)
+        second_count = save_new_matches(results)
+
+        self.assertEqual(first_count, 1)
+        self.assertEqual(second_count, 0)
+
+        self.assertEqual(
+            ProfileJobMatch.objects.filter(
+                profile=self.active_profile,
+                job_listing=self.active_job,
+            ).count(),
+            1,
+        )
+
+    def test_existing_match_score_is_updated(self):
+
+        existing_match = ProfileJobMatch.objects.create(
+            profile=self.active_profile,
+            job_listing=self.active_job,
+            match_score=40,
+            match_reasons=["Old reason"],
+            status="NEW",
+        )
+
+        results = [{
+            "profile": self.active_profile,
+            "job": self.active_job,
+            "score": 90,
+            "reasons": ["Python skill matched"],
+        }]
+
+        updated_count = update_existing_matches(results)
+
+        existing_match.refresh_from_db()
+
+        self.assertEqual(updated_count, 1)
+        self.assertEqual(existing_match.match_score, 90)
+        self.assertEqual(
+            existing_match.match_reasons,
+            ["Python skill matched"],
+        )
+
+
+    def test_updating_match_preserves_user_status(self):
+
+        existing_match = ProfileJobMatch.objects.create(
+            profile=self.active_profile,
+            job_listing=self.active_job,
+            match_score=40,
+            match_reasons=["Old reason"],
+            status="SAVED",
+        )
+
+        results = [{
+            "profile": self.active_profile,
+            "job": self.active_job,
+            "score": 85,
+            "reasons": ["Python matched"],
+        }]
+
+        update_existing_matches(results)
+
+        existing_match.refresh_from_db()
+
+        self.assertEqual(existing_match.match_score, 85)
+        self.assertEqual(existing_match.status, "SAVED")
+
+    def test_rejected_existing_match_becomes_ineligible(self):
+
+        existing_match = ProfileJobMatch.objects.create(
+            profile=self.active_profile,
+            job_listing=self.active_job,
+            match_score=85,
+            match_reasons=["Python matched"],
+            status="SAVED",
+        )
+
+        ProfileKeyword.objects.create(
+            profile=self.active_profile,
+            keyword="Django",
+            keyword_type="REQUIRED",
+        )
+
+        self.active_job.description = "Python backend programming"
+        self.active_job.save()
+
+        updated_count = mark_ineligible_matches()
+
+        existing_match.refresh_from_db()
+
+        self.assertEqual(updated_count, 1)
+        self.assertFalse(existing_match.is_eligible)
+        self.assertEqual(existing_match.status, "SAVED")
+        self.assertEqual(existing_match.match_score, 85)
+
+
+    def test_previously_ineligible_match_becomes_eligible_again(self):
+
+        existing_match = ProfileJobMatch.objects.create(
+            profile=self.active_profile,
+            job_listing=self.active_job,
+            match_score=40,
+            match_reasons=["Old reason"],
+            status="SAVED",
+            is_eligible=False,
+        )
+
+        results = [{
+            "profile": self.active_profile,
+            "job": self.active_job,
+            "score": 90,
+            "reasons": ["Python matched"],
+        }]
+
+        update_existing_matches(results)
+
+        existing_match.refresh_from_db()
+
+        self.assertTrue(existing_match.is_eligible)
+        self.assertEqual(existing_match.match_score, 90)
+        self.assertEqual(existing_match.status, "SAVED")
+
+    def test_run_matching_creates_new_match(self):
+
+        self.active_profile.job_titles.create(
+            title="Python Developer"
+        )
+
+        result = run_matching()
+
+        self.assertEqual(result["total_matches"], 1)
+        self.assertEqual(result["created"], 1)
+        self.assertEqual(result["updated"], 0)
+
+        match = ProfileJobMatch.objects.get(
+            profile=self.active_profile,
+            job_listing=self.active_job,
+        )
+
+        self.assertEqual(match.status, "NEW")
+        self.assertTrue(match.is_eligible)
+
+    def test_inactive_profile_matches_become_ineligible(self):
+
+        match = ProfileJobMatch.objects.create(
+            profile=self.active_profile,
+            job_listing=self.active_job,
+            match_score=85,
+            status="SAVED",
+        )
+
+        self.active_profile.is_active = False
+        self.active_profile.save()
+
+        updated_count = mark_ineligible_matches()
+
+        match.refresh_from_db()
+
+        self.assertEqual(updated_count, 1)
+        self.assertFalse(match.is_eligible)
+        self.assertEqual(match.status, "SAVED")
+
+
+    def test_inactive_job_matches_become_ineligible(self):
+
+        match = ProfileJobMatch.objects.create(
+            profile=self.active_profile,
+            job_listing=self.active_job,
+            match_score=85,
+            status="SAVED",
+        )
+
+        self.active_job.is_active = False
+        self.active_job.save()
+
+        updated_count = mark_ineligible_matches()
+
+        match.refresh_from_db()
+
+        self.assertEqual(updated_count, 1)
+        self.assertFalse(match.is_eligible)
+        self.assertEqual(match.status, "SAVED")
+
+
+    def test_repeated_matching_runs_do_not_create_duplicates(self):
+
+        self.active_profile.job_titles.create(
+            title="Python Developer"
+        )
+
+        first_result = run_matching()
+        second_result = run_matching()
+
+        self.assertEqual(first_result["created"], 1)
+        self.assertEqual(second_result["created"], 0)
+
+        self.assertEqual(
+            ProfileJobMatch.objects.filter(
+                profile=self.active_profile,
+                job_listing=self.active_job,
+            ).count(),
+            1,
+        )
+
+
+    def test_repeated_matching_runs_preserve_saved_status(self):
+
+        self.active_profile.job_titles.create(
+            title="Python Developer"
+        )
+
+        match = ProfileJobMatch.objects.create(
+            profile=self.active_profile,
+            job_listing=self.active_job,
+            match_score=50,
+            match_reasons=["Old reason"],
+            status="SAVED",
+        )
+
+        run_matching()
+        run_matching()
+
+        match.refresh_from_db()
+
+        self.assertEqual(match.status, "SAVED")
+        self.assertTrue(match.is_eligible)
+        self.assertEqual(match.match_score, 100)
