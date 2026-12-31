@@ -143,16 +143,16 @@ def save_new_matches(matching_results):
 
     return created_count
 
+
 def update_existing_matches(matching_results):
 
     if not matching_results:
         return 0
 
-    updated_matches = []
-
-    # Step 1: Process matching results in batches.
+    updated_count = 0
     batch_size = 1000
 
+    # Step 1: Process matching results in batches.
     for start in range(0, len(matching_results), batch_size):
 
         batch = matching_results[start:start + batch_size]
@@ -165,7 +165,7 @@ def update_existing_matches(matching_results):
             for result in batch
         }
 
-        # Step 2: Fetch only exact profile-job combinations.
+        # Step 2: Fetch exact profile-job combinations.
         pair_conditions = Q()
 
         for profile_id, job_id in profile_job_pairs:
@@ -178,13 +178,16 @@ def update_existing_matches(matching_results):
             pair_conditions
         )
 
-        # Step 3: Create lookup using exact profile-job pairs.
+        # Step 3: Create a lookup for existing matches.
         match_lookup = {
             (match.profile_id, match.job_listing_id): match
             for match in existing_matches
         }
 
         # Step 4: Update matching records in memory.
+        updated_matches = []
+        current_time = timezone.now()
+
         for result in batch:
 
             key = (
@@ -200,26 +203,27 @@ def update_existing_matches(matching_results):
             match.match_score = result["score"]
             match.match_reasons = result["reasons"]
             match.is_eligible = True
-            match.calculated_at = timezone.now()
+            match.calculated_at = current_time
 
             updated_matches.append(match)
 
-    # Step 5: Save all updated records in batches.
-    if updated_matches:
+        # Step 5: Save this batch immediately.
+        if updated_matches:
 
-        ProfileJobMatch.objects.bulk_update(
-            updated_matches,
-            [
-                "match_score",
-                "match_reasons",
-                "is_eligible",
-                "calculated_at",
-            ],
-            batch_size=1000,
-        )
+            batch_updated_count = ProfileJobMatch.objects.bulk_update(
+                updated_matches,
+                [
+                    "match_score",
+                    "match_reasons",
+                    "is_eligible",
+                    "calculated_at",
+                ],
+                batch_size=1000,
+            )
 
-    return len(updated_matches)
+            updated_count += batch_updated_count
 
+    return updated_count
 
 def mark_ineligible_matches():
 

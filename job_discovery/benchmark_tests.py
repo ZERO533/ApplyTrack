@@ -36,7 +36,7 @@ class MatchingPerformanceBenchmark(TestCase):
                 user=cls.user,
                 profile_name=f"Benchmark Profile {number}",
             )
-            for number in range(1, 101)
+            for number in range(1, 501)
         ]
 
         JobSearchProfile.objects.bulk_create(profiles)
@@ -97,21 +97,51 @@ class MatchingPerformanceBenchmark(TestCase):
 
         return result
 
+    def measure_update_performance(self, matching_results):
 
-    def test_matching_performance_level_2(self):
+        # First measurement: execution time without tracemalloc.
+        start_time = perf_counter()
 
-        print("\n========== LEVEL 2 BENCHMARK ==========")
-        print("Profiles: 100")
+        updated_count = update_existing_matches(matching_results)
+
+        elapsed_time = perf_counter() - start_time
+
+        print("\nUpdate existing matches (without memory tracking)")
+        print(f"Execution time: {elapsed_time:.4f} seconds")
+        print(f"Updated records: {updated_count}")
+
+        # Second measurement: memory without using its timing.
+        tracemalloc.start()
+
+        update_existing_matches(matching_results)
+
+        current_memory, peak_memory = tracemalloc.get_traced_memory()
+
+        tracemalloc.stop()
+
+        peak_memory_mb = peak_memory / (1024 * 1024)
+
+        print("\nUpdate existing matches (memory measurement)")
+        print(f"Peak Python memory: {peak_memory_mb:.2f} MB")
+
+        return updated_count
+
+
+
+    def test_matching_performance_level_3(self):
+
+        print("\n========== LEVEL 3 BENCHMARK ==========")
+        print("Profiles: 500")
         print("Jobs: 1,000")
-        print("Total combinations: 100,000")
+        print("Total combinations: 500,000")
 
-        # Step 1: Calculate matches.
+        # Step 1: Calculate all matches.
         matching_results = self.measure_operation(
             "Calculate all matches",
             calculate_all_matches,
         )
 
-        self.assertEqual(len(matching_results), 100000)
+        self.assertEqual(len(matching_results), 500000)
 
         # Step 2: Create new match records.
         created_count = self.measure_operation(
@@ -119,15 +149,14 @@ class MatchingPerformanceBenchmark(TestCase):
             lambda: save_new_matches(matching_results),
         )
 
-        self.assertEqual(created_count, 100000)
+        self.assertEqual(created_count, 500000)
 
         # Step 3: Update existing matches.
-        updated_count = self.measure_operation(
-            "Update existing matches",
-            lambda: update_existing_matches(matching_results),
+        updated_count = self.measure_update_performance(
+            matching_results
         )
 
-        self.assertEqual(updated_count, 100000)
+        self.assertEqual(updated_count, 500000)
 
         # Step 4: Make one profile inactive.
         profile_to_deactivate = JobSearchProfile.objects.first()
@@ -135,6 +164,7 @@ class MatchingPerformanceBenchmark(TestCase):
         profile_to_deactivate.is_active = False
         profile_to_deactivate.save(update_fields=["is_active"])
 
+        # Step 5: Mark its matches as ineligible.
         ineligible_count = self.measure_operation(
             "Mark ineligible matches",
             mark_ineligible_matches,
