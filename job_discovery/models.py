@@ -112,3 +112,33 @@ class ProfileJobMatch(models.Model):
 
     def __str__(self):
         return f"{self.profile.profile_name} - {self.job_listing.title}"
+
+
+
+
+class PendingProfileMatch(models.Model):
+    profile = models.OneToOneField(
+        "profiles.JobSearchProfile",
+        on_delete=models.CASCADE,
+        related_name="pending_match",
+    )
+    generation = models.PositiveBigIntegerField(default=1)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Pending profile match: {self.profile_id}"
+
+
+class PendingJobMatch(models.Model):
+    job_listing = models.OneToOneField(
+        JobListing,
+        on_delete=models.CASCADE,
+        related_name="pending_match",
+    )
+    generation = models.PositiveBigIntegerField(default=1)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Pending job match: {self.job_listing_id}"

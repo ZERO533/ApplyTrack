@@ -50,7 +50,7 @@ INSTALLED_APPS = [
     'accounts',
     'applications',
     'profiles',
-    'job_discovery',
+    'job_discovery.apps.JobDiscoveryConfig',
     
 ]
 
