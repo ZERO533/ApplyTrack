@@ -1,13 +1,11 @@
+from django.db import IntegrityError, connection, transaction
+from django.db.models import Q
+from django.utils import timezone
 
 from profiles.models import JobSearchProfile
 
-from .models import JobListing,ProfileJobMatch
 from .matching import calculate_job_match
-from django.db.models import Q
-
-from django.db import connection, transaction
-from django.utils import timezone
-
+from .models import JobListing, ProfileJobMatch
 def get_active_profiles():
     """
     Return active profiles with all matching preferences preloaded.
@@ -62,6 +60,7 @@ def calculate_all_matches():
     return matching_results
 
 
+
 def save_new_matches(matching_results):
 
     if not matching_results:
@@ -71,36 +70,97 @@ def save_new_matches(matching_results):
     batch_size = 1000
     processed_pairs = set()
 
-    for start in range(0, len(matching_results), batch_size):
+    unique_results = []
 
-        batch = matching_results[start:start + batch_size]
+    for result in matching_results:
 
-        for result in batch:
+        pair = (
+            result["profile"].id,
+            result["job"].id,
+        )
 
-            pair = (
+        if pair in processed_pairs:
+            continue
+
+        processed_pairs.add(pair)
+        unique_results.append(result)
+
+    for start in range(0, len(unique_results), batch_size):
+
+        batch = unique_results[start:start + batch_size]
+
+        profile_job_pairs = {
+            (
                 result["profile"].id,
                 result["job"].id,
             )
+            for result in batch
+        }
 
-            if pair in processed_pairs:
-                continue
+        pair_conditions = Q()
 
-            processed_pairs.add(pair)
-
-            _, created = ProfileJobMatch.objects.get_or_create(
-                profile_id=pair[0],
-                job_listing_id=pair[1],
-                defaults={
-                    "match_score": result["score"],
-                    "match_reasons": result["reasons"],
-                    "status": "NEW",
-                },
+        for profile_id, job_id in profile_job_pairs:
+            pair_conditions |= Q(
+                profile_id=profile_id,
+                job_listing_id=job_id,
             )
 
-            if created:
-                created_count += 1
+        existing_pairs = set(
+            ProfileJobMatch.objects.filter(
+                pair_conditions
+            ).values_list(
+                "profile_id",
+                "job_listing_id",
+            )
+        )
+
+        new_matches = [
+            ProfileJobMatch(
+                profile_id=result["profile"].id,
+                job_listing_id=result["job"].id,
+                match_score=result["score"],
+                match_reasons=result["reasons"],
+                status="NEW",
+            )
+            for result in batch
+            if (
+                result["profile"].id,
+                result["job"].id,
+            ) not in existing_pairs
+        ]
+
+        if not new_matches:
+            continue
+
+        try:
+            with transaction.atomic():
+
+                ProfileJobMatch.objects.bulk_create(
+                    new_matches,
+                    batch_size=batch_size,
+                )
+
+                created_count += len(new_matches)
+
+        except IntegrityError:
+
+            for match in new_matches:
+
+                _, created = ProfileJobMatch.objects.get_or_create(
+                    profile_id=match.profile_id,
+                    job_listing_id=match.job_listing_id,
+                    defaults={
+                        "match_score": match.match_score,
+                        "match_reasons": match.match_reasons,
+                        "status": match.status,
+                    },
+                )
+
+                if created:
+                    created_count += 1
 
     return created_count
+
 
 
 
