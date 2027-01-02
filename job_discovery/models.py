@@ -122,6 +122,16 @@ class PendingProfileMatch(models.Model):
         on_delete=models.CASCADE,
         related_name="pending_match",
     )
+    claimed_at = models.DateTimeField(
+    null=True,
+    blank=True,
+    db_index=True,
+    )
+
+    claim_token = models.UUIDField(
+        null=True,
+        blank=True,
+    )
     generation = models.PositiveBigIntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -135,6 +145,17 @@ class PendingJobMatch(models.Model):
         JobListing,
         on_delete=models.CASCADE,
         related_name="pending_match",
+    )
+
+    claimed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        db_index=True,
+    )
+
+    claim_token = models.UUIDField(
+        null=True,
+        blank=True,
     )
     generation = models.PositiveBigIntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)

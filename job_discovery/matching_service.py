@@ -75,9 +75,6 @@ def save_new_matches(matching_results):
 
         batch = matching_results[start:start + batch_size]
 
-        # Step 1: Remove duplicate profile-job combinations.
-        unique_results = {}
-
         for result in batch:
 
             pair = (
@@ -89,59 +86,22 @@ def save_new_matches(matching_results):
                 continue
 
             processed_pairs.add(pair)
-            unique_results[pair] = result
 
-        if not unique_results:
-            continue
-
-        # Step 2: Build conditions for exact profile-job pairs.
-        pair_conditions = Q()
-
-        for profile_id, job_id in unique_results:
-            pair_conditions |= Q(
-                profile_id=profile_id,
-                job_listing_id=job_id,
+            _, created = ProfileJobMatch.objects.get_or_create(
+                profile_id=pair[0],
+                job_listing_id=pair[1],
+                defaults={
+                    "match_score": result["score"],
+                    "match_reasons": result["reasons"],
+                    "status": "NEW",
+                },
             )
 
-        # Step 3: Find existing matches.
-        existing_pairs = set(
-            ProfileJobMatch.objects.filter(
-                pair_conditions
-            ).values_list(
-                "profile_id",
-                "job_listing_id",
-            )
-        )
-
-        # Step 4: Prepare only new matches.
-        new_matches = []
-
-        for pair, result in unique_results.items():
-
-            if pair in existing_pairs:
-                continue
-
-            new_matches.append(
-                ProfileJobMatch(
-                    profile=result["profile"],
-                    job_listing=result["job"],
-                    match_score=result["score"],
-                    match_reasons=result["reasons"],
-                    status="NEW",
-                )
-            )
-
-        # Step 5: Insert new matches in bulk.
-        if new_matches:
-
-            ProfileJobMatch.objects.bulk_create(
-                new_matches,
-                batch_size=1000,
-            )
-
-            created_count += len(new_matches)
+            if created:
+                created_count += 1
 
     return created_count
+
 
 
 def update_existing_matches(matching_results):

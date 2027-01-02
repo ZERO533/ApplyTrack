@@ -19,7 +19,12 @@ from .models import (
     PendingProfileMatch,
     ProfileJobMatch,
 )
-
+from .queue_services import (
+    claim_pending_profiles,
+    claim_pending_jobs,
+)
+import uuid
+from django.utils import timezone
 
 class IncrementalProcessorTests(TestCase):
 
@@ -31,7 +36,7 @@ class IncrementalProcessorTests(TestCase):
             password="testpass123",
         )
 
-    
+
     def create_profile(self, is_active=True):
         profile_count = JobSearchProfile.objects.filter(
             user=self.user
@@ -488,6 +493,7 @@ class ProcessPendingMatchesTests(IncrementalProcessorTests):
 
     @patch("job_discovery.incremental_processor.process_profile")
     @patch("job_discovery.incremental_processor.process_job")
+
     def test_processes_pending_profiles_and_jobs(
         self,
         mock_process_job,
@@ -582,13 +588,14 @@ class ProcessPendingMatchesTests(IncrementalProcessorTests):
             pending.generation,
             original_generation + 1,
         )
+        self.assertIsNone(pending.claimed_at)
+        self.assertIsNone(pending.claim_token)
 
     @patch("job_discovery.incremental_processor.process_profile")
     def test_keeps_pending_profile_when_processing_fails(
         self,
         mock_process_profile,
     ):
-
         profile = self.create_profile()
 
         mock_process_profile.side_effect = RuntimeError(
@@ -598,9 +605,88 @@ class ProcessPendingMatchesTests(IncrementalProcessorTests):
         with self.assertRaises(RuntimeError):
             process_pending_matches()
 
-        self.assertTrue(
+        pending = PendingProfileMatch.objects.get(
+            profile=profile,
+        )
+
+        self.assertIsNotNone(pending.claimed_at)
+        self.assertIsNotNone(pending.claim_token)
+
+        # Simulate the worker lease expiring.
+        pending.claimed_at = (
+            pending.claimed_at - timezone.timedelta(minutes=10)
+        )
+        pending.save(update_fields=["claimed_at"])
+
+        mock_process_profile.side_effect = None
+        mock_process_profile.return_value = {
+            "created": 1,
+            "updated": 0,
+            "became_ineligible": 0,
+        }
+
+        result = process_pending_matches()
+
+        self.assertEqual(result["profiles_processed"], 1)
+
+        self.assertEqual(
+            mock_process_profile.call_count,
+            2,
+        )
+
+        self.assertFalse(
             PendingProfileMatch.objects.filter(
                 profile=profile,
+            ).exists()
+        )
+
+
+    @patch("job_discovery.incremental_processor.process_job")
+    def test_keeps_pending_job_when_processing_fails(
+        self,
+        mock_process_job,
+    ):
+        job = self.create_job()
+
+        mock_process_job.side_effect = RuntimeError(
+            "Processing failed",
+        )
+
+        with self.assertRaises(RuntimeError):
+            process_pending_matches()
+
+        pending = PendingJobMatch.objects.get(
+            job_listing=job,
+        )
+
+        self.assertIsNotNone(pending.claimed_at)
+        self.assertIsNotNone(pending.claim_token)
+
+        # Simulate the worker lease expiring.
+        pending.claimed_at = (
+            pending.claimed_at - timezone.timedelta(minutes=10)
+        )
+        pending.save(update_fields=["claimed_at"])
+
+        mock_process_job.side_effect = None
+        mock_process_job.return_value = {
+            "created": 1,
+            "updated": 0,
+            "became_ineligible": 0,
+        }
+
+        result = process_pending_matches()
+
+        self.assertEqual(result["jobs_processed"], 1)
+
+        self.assertEqual(
+            mock_process_job.call_count,
+            2,
+        )
+
+        self.assertFalse(
+            PendingJobMatch.objects.filter(
+                job_listing=job,
             ).exists()
         )
 
@@ -626,3 +712,215 @@ class ProcessPendingMatchesTests(IncrementalProcessorTests):
 
         self.assertEqual(result["profiles_processed"], 2)
         self.assertEqual(mock_process.call_count, 2)
+
+    @patch("job_discovery.incremental_processor.process_profile")
+    def test_recovers_expired_profile_claim(
+        self,
+        mock_process_profile,
+    ):
+        profile = self.create_profile()
+
+        first_claim = claim_pending_profiles(
+            limit=1,
+            lease_seconds=1,
+        )
+
+        self.assertEqual(len(first_claim), 1)
+
+        pending = PendingProfileMatch.objects.get(
+            profile=profile,
+        )
+
+        pending.claimed_at = (
+            pending.claimed_at - timezone.timedelta(minutes=5)
+        )
+        pending.save(update_fields=["claimed_at"])
+
+        mock_process_profile.return_value = {
+            "created": 1,
+            "updated": 0,
+            "became_ineligible": 0,
+        }
+
+        result = process_pending_matches()
+
+        self.assertEqual(result["profiles_processed"], 1)
+
+        mock_process_profile.assert_called_once_with(
+            profile.id,
+            100,
+        )
+
+        self.assertFalse(
+            PendingProfileMatch.objects.filter(
+                profile=profile,
+            ).exists()
+        )
+
+        self.assertEqual(result["profiles_processed"], 1)
+        mock_process_profile.assert_called_once_with(
+            profile.id,
+            100,
+        )
+
+        self.assertFalse(
+            PendingProfileMatch.objects.filter(
+                profile=profile,
+            ).exists()
+        )
+
+    @patch("job_discovery.incremental_processor.process_job")
+    def test_recovers_expired_job_claim(
+        self,
+        mock_process_job,
+    ):
+        job = self.create_job()
+
+        first_claim = claim_pending_jobs(
+            limit=1,
+            lease_seconds=1,
+        )
+
+        self.assertEqual(len(first_claim), 1)
+
+        pending = PendingJobMatch.objects.get(
+            job_listing=job,
+        )
+
+        pending.claimed_at = (
+            pending.claimed_at - timezone.timedelta(minutes=5)
+        )
+        pending.save(update_fields=["claimed_at"])
+
+        mock_process_job.return_value = {
+            "created": 2,
+            "updated": 1,
+            "became_ineligible": 0,
+        }
+
+        result = process_pending_matches()
+
+        self.assertEqual(result["jobs_processed"], 1)
+
+        mock_process_job.assert_called_once_with(
+            job.id,
+            100,
+        )
+
+        self.assertFalse(
+            PendingJobMatch.objects.filter(
+                job_listing=job,
+            ).exists()
+        )
+
+
+    @patch("job_discovery.incremental_processor.process_profile")
+    def test_old_worker_cannot_release_new_profile_claim(
+        self,
+        mock_process_profile,
+    ):
+        profile = self.create_profile()
+        new_token = uuid.uuid4()
+
+        def process_and_reclaim(profile_id, batch_size):
+            PendingProfileMatch.objects.filter(
+                profile_id=profile_id,
+            ).update(
+                claim_token=new_token,
+                claimed_at=timezone.now(),
+            )
+
+            return {
+                "created": 1,
+                "updated": 0,
+                "became_ineligible": 0,
+            }
+
+        mock_process_profile.side_effect = process_and_reclaim
+
+        result = process_pending_matches()
+
+        pending = PendingProfileMatch.objects.get(
+            profile=profile,
+        )
+
+        self.assertEqual(result["profiles_processed"], 1)
+        self.assertEqual(pending.claim_token, new_token)
+        self.assertIsNotNone(pending.claimed_at)
+
+    @patch("job_discovery.incremental_processor.process_job")
+    def test_old_worker_cannot_release_new_job_claim(
+        self,
+        mock_process_job,
+    ):
+        job = self.create_job()
+        new_token = uuid.uuid4()
+
+        def process_and_reclaim(job_id, batch_size):
+            PendingJobMatch.objects.filter(
+                job_listing_id=job_id,
+            ).update(
+                claim_token=new_token,
+                claimed_at=timezone.now(),
+            )
+
+            return {
+                "created": 1,
+                "updated": 0,
+                "became_ineligible": 0,
+            }
+
+        mock_process_job.side_effect = process_and_reclaim
+
+        result = process_pending_matches()
+
+        pending = PendingJobMatch.objects.get(
+            job_listing=job,
+        )
+
+        self.assertEqual(result["jobs_processed"], 1)
+        self.assertEqual(pending.claim_token, new_token)
+        self.assertIsNotNone(pending.claimed_at)
+
+
+    @patch("job_discovery.incremental_processor.process_job")
+    def test_keeps_pending_job_if_generation_changes(
+        self,
+        mock_process_job,
+    ):
+        job = self.create_job()
+
+        pending = PendingJobMatch.objects.get(
+            job_listing=job,
+        )
+
+        original_generation = pending.generation
+
+        def process_and_increment(job_id, batch_size):
+            PendingJobMatch.objects.filter(
+                job_listing_id=job_id,
+            ).update(
+                generation=original_generation + 1,
+            )
+
+            return {
+                "created": 1,
+                "updated": 0,
+                "became_ineligible": 0,
+            }
+
+        mock_process_job.side_effect = process_and_increment
+
+        result = process_pending_matches()
+
+        pending.refresh_from_db()
+
+        self.assertEqual(result["jobs_processed"], 1)
+
+        self.assertEqual(
+            pending.generation,
+            original_generation + 1,
+        )
+
+        self.assertIsNone(pending.claimed_at)
+        self.assertIsNone(pending.claim_token)

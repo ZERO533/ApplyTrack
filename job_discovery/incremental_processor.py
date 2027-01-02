@@ -15,7 +15,10 @@ from .models import (
     PendingProfileMatch,
     ProfileJobMatch,
 )
-
+from .queue_services import (
+    claim_pending_profiles,
+    claim_pending_jobs,
+)
 
 def process_profile_job_batch(profile, jobs):
     """
@@ -325,88 +328,88 @@ def process_job(job_id, batch_size):
     return totals
 
 
+
 def process_pending_matches(batch_size=100, max_items=100):
-    """
-    Process pending profile and job changes.
+    profiles_processed = 0
+    jobs_processed = 0
 
-    A pending record is deleted only if its generation
-    has not changed during processing.
-    """
+    total_created = 0
+    total_updated = 0
+    total_became_ineligible = 0
 
-    totals = {
-        "profiles_processed": 0,
-        "jobs_processed": 0,
-        "created": 0,
-        "updated": 0,
-        "became_ineligible": 0,
+    remaining = max_items
+
+    # Process pending profiles
+    if remaining > 0:
+        claimed_profiles = claim_pending_profiles(
+            limit=remaining
+        )
+
+        for pending in claimed_profiles:
+            result = process_profile(
+                pending["profile_id"],
+                batch_size,
+            )
+
+            deleted_count, _ = PendingProfileMatch.objects.filter(
+                pk=pending["id"],
+                generation=pending["generation"],
+                claim_token=pending["claim_token"],
+            ).delete()
+
+            if deleted_count == 0:
+                PendingProfileMatch.objects.filter(
+                    pk=pending["id"],
+                    claim_token=pending["claim_token"],
+                ).update(
+                    claimed_at=None,
+                    claim_token=None,
+                )
+
+            profiles_processed += 1
+            total_created += result["created"]
+            total_updated += result["updated"]
+            total_became_ineligible += result["became_ineligible"]
+
+        remaining -= len(claimed_profiles)
+
+    # Process pending jobs
+    if remaining > 0:
+        claimed_jobs = claim_pending_jobs(
+            limit=remaining
+        )
+
+        for pending in claimed_jobs:
+            result = process_job(
+                pending["job_id"],
+                batch_size,
+            )
+
+            deleted_count, _ = PendingJobMatch.objects.filter(
+                pk=pending["id"],
+                generation=pending["generation"],
+                claim_token=pending["claim_token"],
+            ).delete()
+
+            if deleted_count == 0:
+                PendingJobMatch.objects.filter(
+                    pk=pending["id"],
+                    claim_token=pending["claim_token"],
+                ).update(
+                    claimed_at=None,
+                    claim_token=None,
+                )
+
+            jobs_processed += 1
+            total_created += result["created"]
+            total_updated += result["updated"]
+            total_became_ineligible += result["became_ineligible"]
+
+    return {
+        "profiles_processed": profiles_processed,
+        "jobs_processed": jobs_processed,
+        "total_processed": profiles_processed + jobs_processed,
+        "created": total_created,
+        "updated": total_updated,
+        "became_ineligible": total_became_ineligible,
     }
-
-    # Step 1: Capture pending profile records.
-    pending_profiles = list(
-        PendingProfileMatch.objects.order_by(
-            "id",
-        ).values_list(
-            "id",
-            "profile_id",
-            "generation",
-        )[:max_items]
-    )
-
-    # Step 2: Process pending profiles.
-    for pending_id, profile_id, generation in pending_profiles:
-
-        result = process_profile(
-            profile_id,
-            batch_size,
-        )
-
-        totals["profiles_processed"] += 1
-
-        for key in (
-            "created",
-            "updated",
-            "became_ineligible",
-        ):
-            totals[key] += result[key]
-
-        # Delete only if the generation is unchanged.
-        PendingProfileMatch.objects.filter(
-            pk=pending_id,
-            generation=generation,
-        ).delete()
-
-    # Step 3: Capture pending job records.
-    pending_jobs = list(
-        PendingJobMatch.objects.order_by(
-            "id",
-        ).values_list(
-            "id",
-            "job_listing_id",
-            "generation",
-        )[:max_items]
-    )
-
-    # Step 4: Process pending jobs.
-    for pending_id, job_id, generation in pending_jobs:
-
-        result = process_job(
-            job_id,
-            batch_size,
-        )
-
-        totals["jobs_processed"] += 1
-
-        for key in (
-            "created",
-            "updated",
-            "became_ineligible",
-        ):
-            totals[key] += result[key]
-
-        # Delete only if the generation is unchanged.
-        PendingJobMatch.objects.filter(
-            pk=pending_id,
-            generation=generation,
-        ).delete()
-
-    return totals
