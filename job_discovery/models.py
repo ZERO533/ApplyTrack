@@ -1,5 +1,13 @@
 from django.db import models
 
+from .job_metadata.choices import (
+    COMPENSATION_STATUS_CHOICES,
+    EXPERIENCE_LEVEL_CHOICES,
+    JOB_TYPE_CHOICES,
+    SALARY_PERIOD_CHOICES,
+    WORK_MODE_CHOICES,
+)
+
 
 class JobListing(models.Model):
 
@@ -21,6 +29,60 @@ class JobListing(models.Model):
         blank=True
     )
 
+    salary_minimum = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+    )
+
+    salary_maximum = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+    )
+
+    salary_currency = models.CharField(
+        max_length=10,
+        null=True,
+        blank=True,
+    )
+
+    salary_period = models.CharField(
+        max_length=10,
+        choices=SALARY_PERIOD_CHOICES,
+        null=True,
+        blank=True,
+    )
+
+    job_type = models.CharField(
+        max_length=20,
+        choices=JOB_TYPE_CHOICES,
+        null=True,
+        blank=True,
+    )
+
+    experience_level = models.CharField(
+        max_length=10,
+        choices=EXPERIENCE_LEVEL_CHOICES,
+        null=True,
+        blank=True,
+    )
+
+    work_mode = models.CharField(
+        max_length=10,
+        choices=WORK_MODE_CHOICES,
+        null=True,
+        blank=True,
+    )
+
+    compensation_status = models.CharField(
+        max_length=10,
+        choices=COMPENSATION_STATUS_CHOICES,
+        default="UNKNOWN",
+    )
+
     posted_at = models.DateTimeField(
         null=True,
         blank=True
@@ -32,7 +94,6 @@ class JobListing(models.Model):
     )
 
     discovered_at = models.DateTimeField(auto_now_add=True)
-
 
     is_active = models.BooleanField(default=True)
 
@@ -55,13 +116,21 @@ class JobListing(models.Model):
                 ),
                 name="unique_job_source_url_without_external_id",
             ),
-        ]
 
+            models.CheckConstraint(
+                condition=(
+                    models.Q(salary_minimum__isnull=True)
+                    | models.Q(salary_maximum__isnull=True)
+                    | models.Q(
+                        salary_maximum__gte=models.F("salary_minimum")
+                    )
+                ),
+                name="valid_job_listing_salary_range",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.title} - {self.company_name}"
-
-
 
 
 class ProfileJobMatch(models.Model):
@@ -105,7 +174,10 @@ class ProfileJobMatch(models.Model):
                 name="unique_profile_job_match",
             ),
             models.CheckConstraint(
-                condition=models.Q(match_score__gte=0, match_score__lte=100),
+                condition=models.Q(
+                    match_score__gte=0,
+                    match_score__lte=100,
+                ),
                 name="profile_job_match_score_0_100",
             ),
         ]
@@ -114,26 +186,29 @@ class ProfileJobMatch(models.Model):
         return f"{self.profile.profile_name} - {self.job_listing.title}"
 
 
-
-
 class PendingProfileMatch(models.Model):
+
     profile = models.OneToOneField(
         "profiles.JobSearchProfile",
         on_delete=models.CASCADE,
         related_name="pending_match",
     )
+
     claimed_at = models.DateTimeField(
-    null=True,
-    blank=True,
-    db_index=True,
+        null=True,
+        blank=True,
+        db_index=True,
     )
 
     claim_token = models.UUIDField(
         null=True,
         blank=True,
     )
+
     generation = models.PositiveBigIntegerField(default=1)
+
     created_at = models.DateTimeField(auto_now_add=True)
+
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
@@ -141,6 +216,7 @@ class PendingProfileMatch(models.Model):
 
 
 class PendingJobMatch(models.Model):
+
     job_listing = models.OneToOneField(
         JobListing,
         on_delete=models.CASCADE,
@@ -157,8 +233,11 @@ class PendingJobMatch(models.Model):
         null=True,
         blank=True,
     )
+
     generation = models.PositiveBigIntegerField(default=1)
+
     created_at = models.DateTimeField(auto_now_add=True)
+
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):

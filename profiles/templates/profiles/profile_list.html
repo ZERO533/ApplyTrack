@@ -1,22 +1,100 @@
 
-<h1>My Job Search Profiles</h1>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My Profiles - ApplyTrack</title>
+</head>
+<body>
+    <h1>My Job Search Profiles</h1>
 
-<a href="{% url 'profile_create' %}">Create New Profile</a>
+    <a href="{% url 'profile_create' %}">Create New Profile</a>
 
-{% for profile in profiles %}
-    <div>
-        <h3>{{ profile.profile_name }}</h3>
+    <hr>
 
-        <a href="{% url 'profile_edit' profile.pk %}">
-            Edit
-        </a>
+    <h2>Job Search Profiles</h2>
 
-        |
+    {% for profile in profiles %}
+        <div>
+            <h3>{{ profile.profile_name }}</h3>
 
-        <a href="{% url 'profile_delete' profile.pk %}">
-            Delete
-        </a>
-    </div>
-{% empty %}
-    <p>You have not created any profiles yet.</p>
-{% endfor %}
+            <p>Status: {% if profile.is_active %}Active{% else %}Inactive{% endif %}</p>
+
+            <p>Skills:
+                {% for skill in profile.skills.all %}
+                    {{ skill.name }}{% if not forloop.last %}, {% endif %}
+                {% empty %}
+                    No skills selected.
+                {% endfor %}
+            </p>
+
+            <a href="{% url 'profile_edit' profile.pk %}">Edit</a>
+            <a href="{% url 'profile_delete' profile.pk %}">Delete</a>
+        </div>
+        <hr>
+    {% empty %}
+        <p>You have not created any profiles yet.</p>
+    {% endfor %}
+
+    <h2>My Skills</h2>
+    <a href="{% url 'skill_create' %}">Add Skill</a>
+
+    {% for skill in skills %}
+        <div>
+            {{ skill.name }}
+            <a href="{% url 'skill_edit' skill.pk %}">Edit</a>
+            <a href="{% url 'skill_delete' skill.pk %}">Delete</a>
+        </div>
+    {% empty %}
+        <p>No skills added.</p>
+    {% endfor %}
+
+    <hr>
+
+    <h2>My Education</h2>
+    <a href="{% url 'education_create' %}">Add Education</a>
+
+    {% for education in educations %}
+        <div>
+            <h3>{{ education.degree }}</h3>
+            <p>{{ education.institution }}</p>
+            <p>{{ education.branch }}</p>
+            <p>{{ education.get_education_level_display }}</p>
+            <p>{{ education.get_status_display }}</p>
+
+            {% if education.graduation_year %}
+                <p>Graduation year: {{ education.graduation_year }}</p>
+            {% endif %}
+
+            <a href="{% url 'education_edit' education.pk %}">Edit</a>
+            <a href="{% url 'education_delete' education.pk %}">Delete</a>
+        </div>
+    {% empty %}
+        <p>No education records added.</p>
+    {% endfor %}
+
+    <hr>
+
+    <h2>My Resumes</h2>
+    <a href="{% url 'resume_upload' %}">Upload Resume</a>
+
+    {% for resume in resumes %}
+        <div>
+            <h3>{{ resume.resume_name }}</h3>
+
+            {% if resume.is_default %}
+                <p>Default Resume</p>
+            {% endif %}
+
+            <p>Uploaded: {{ resume.uploaded_at }}</p>
+
+            <a href="{% url 'resume_download' resume.pk %}">Download</a>
+            <a href="{% url 'resume_edit' resume.pk %}">Edit</a>
+            <a href="{% url 'resume_delete' resume.pk %}">Delete</a>
+        </div>
+    {% empty %}
+        <p>No resumes uploaded.</p>
+    {% endfor %}
+</body>
+</html>

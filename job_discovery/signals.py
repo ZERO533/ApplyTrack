@@ -14,6 +14,9 @@ from profiles.models import (
     ProfileLocation,
     ProfileJobTitle,
     ProfileCareerField,
+    ProfileJobType,
+    ProfileExperienceLevel,
+    ProfileWorkMode,
     Skill,
 )
 
@@ -21,15 +24,31 @@ from .models import JobListing
 from .queue_services import queue_job, queue_profile
 
 
-# --------------------------------------------------
-# JobListing signals
-# --------------------------------------------------
-
 MATCHING_FIELDS = (
     "title",
     "description",
     "location",
     "is_active",
+    "salary_minimum",
+    "salary_maximum",
+    "salary_currency",
+    "salary_period",
+    "job_type",
+    "experience_level",
+    "work_mode",
+    "compensation_status",
+)
+
+
+PROFILE_MATCHING_FIELDS = (
+    "required_keyword_match",
+    "is_active",
+    "salary_minimum",
+    "salary_maximum",
+    "salary_currency",
+    "salary_period",
+    "salary_filter_mode",
+    "allow_unpaid",
 )
 
 
@@ -87,16 +106,6 @@ def job_listing_saved(
 
     if matching_fields_changed:
         queue_job(instance.pk)
-
-
-# --------------------------------------------------
-# JobSearchProfile signals
-# --------------------------------------------------
-
-PROFILE_MATCHING_FIELDS = (
-    "required_keyword_match",
-    "is_active",
-)
 
 
 @receiver(pre_save, sender=JobSearchProfile)
@@ -165,14 +174,10 @@ def profile_saved(
         queue_profile(instance.pk)
 
 
-# ProfileKeyword signals
-
 @receiver(post_save, sender=ProfileKeyword)
 def profile_keyword_saved(sender, instance, raw=False, **kwargs):
-    if raw:
-        return
-
-    queue_profile(instance.profile_id)
+    if not raw:
+        queue_profile(instance.profile_id)
 
 
 @receiver(post_delete, sender=ProfileKeyword)
@@ -180,15 +185,10 @@ def profile_keyword_deleted(sender, instance, **kwargs):
     queue_profile(instance.profile_id)
 
 
-
-# ProfileLocation signals
-
 @receiver(post_save, sender=ProfileLocation)
 def profile_location_saved(sender, instance, raw=False, **kwargs):
-    if raw:
-        return
-
-    queue_profile(instance.profile_id)
+    if not raw:
+        queue_profile(instance.profile_id)
 
 
 @receiver(post_delete, sender=ProfileLocation)
@@ -196,23 +196,16 @@ def profile_location_deleted(sender, instance, **kwargs):
     queue_profile(instance.profile_id)
 
 
-# ProfileJobTitle signals
-
-
 @receiver(post_save, sender=ProfileJobTitle)
 def profile_job_title_saved(sender, instance, raw=False, **kwargs):
-    if raw:
-        return
-
-    queue_profile(instance.profile_id)
+    if not raw:
+        queue_profile(instance.profile_id)
 
 
 @receiver(post_delete, sender=ProfileJobTitle)
 def profile_job_title_deleted(sender, instance, **kwargs):
     queue_profile(instance.profile_id)
 
-
-# ProfileCareerField signals
 
 @receiver(post_save, sender=ProfileCareerField)
 def profile_career_field_saved(
@@ -221,10 +214,8 @@ def profile_career_field_saved(
     raw=False,
     **kwargs,
 ):
-    if raw:
-        return
-
-    queue_profile(instance.profile_id)
+    if not raw:
+        queue_profile(instance.profile_id)
 
 
 @receiver(post_delete, sender=ProfileCareerField)
@@ -232,7 +223,43 @@ def profile_career_field_deleted(sender, instance, **kwargs):
     queue_profile(instance.profile_id)
 
 
-# Skill helper
+@receiver(post_save, sender=ProfileJobType)
+def profile_job_type_saved(sender, instance, raw=False, **kwargs):
+    if not raw:
+        queue_profile(instance.profile_id)
+
+
+@receiver(post_delete, sender=ProfileJobType)
+def profile_job_type_deleted(sender, instance, **kwargs):
+    queue_profile(instance.profile_id)
+
+
+@receiver(post_save, sender=ProfileExperienceLevel)
+def profile_experience_level_saved(
+    sender,
+    instance,
+    raw=False,
+    **kwargs,
+):
+    if not raw:
+        queue_profile(instance.profile_id)
+
+
+@receiver(post_delete, sender=ProfileExperienceLevel)
+def profile_experience_level_deleted(sender, instance, **kwargs):
+    queue_profile(instance.profile_id)
+
+
+@receiver(post_save, sender=ProfileWorkMode)
+def profile_work_mode_saved(sender, instance, raw=False, **kwargs):
+    if not raw:
+        queue_profile(instance.profile_id)
+
+
+@receiver(post_delete, sender=ProfileWorkMode)
+def profile_work_mode_deleted(sender, instance, **kwargs):
+    queue_profile(instance.profile_id)
+
 
 def get_profiles_using_skill(skill_id):
     through = JobSearchProfile.skills.through
@@ -263,9 +290,6 @@ def get_profiles_using_skill(skill_id):
     )
 
 
-
-# JobSearchProfile.skills Many-to-Many signals
-
 @receiver(
     m2m_changed,
     sender=JobSearchProfile.skills.through,
@@ -278,9 +302,7 @@ def profile_skills_changed(
     pk_set,
     **kwargs,
 ):
-    # Capture relationships before they are cleared.
     if action == "pre_clear":
-
         if reverse:
             instance._profiles_to_queue_after_skill_clear = (
                 get_profiles_using_skill(instance.pk)
@@ -292,9 +314,7 @@ def profile_skills_changed(
 
         return
 
-    # Queue affected profiles after clearing.
     if action == "post_clear":
-
         profile_ids = getattr(
             instance,
             "_profiles_to_queue_after_skill_clear",
@@ -309,18 +329,12 @@ def profile_skills_changed(
     if action not in ("post_add", "post_remove"):
         return
 
-    # Reverse operation: skill -> profiles.
     if reverse:
-
         for profile_id in pk_set or set():
             queue_profile(profile_id)
-
-    # Forward operation: profile -> skills.
     else:
         queue_profile(instance.pk)
 
-
-# Skill rename signals
 
 @receiver(pre_save, sender=Skill)
 def skill_before_save(sender, instance, raw=False, **kwargs):
@@ -366,8 +380,6 @@ def skill_after_save(
     for profile_id in profile_ids:
         queue_profile(profile_id)
 
-
-# Skill deletion signals
 
 @receiver(pre_delete, sender=Skill)
 def skill_before_delete(sender, instance, **kwargs):

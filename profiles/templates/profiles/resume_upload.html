@@ -4,21 +4,21 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Upload Resume - ApplyTrack</title>
+    <title>{% if is_edit %}Edit{% else %}Upload{% endif %} Resume - ApplyTrack</title>
 </head>
 <body>
-
-    <h1>Upload Resume</h1>
+    <h1>{% if is_edit %}Edit Resume{% else %}Upload Resume{% endif %}</h1>
 
     <form method="POST" enctype="multipart/form-data">
         {% csrf_token %}
 
         {{ form.as_p }}
 
-        <button type="submit">Upload Resume</button>
+        <button type="submit">
+            {% if is_edit %}Update Resume{% else %}Upload Resume{% endif %}
+        </button>
     </form>
 
     <a href="{% url 'profile_list' %}">Back to Profiles</a>
-
 </body>
 </html>

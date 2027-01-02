@@ -1,5 +1,10 @@
+
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
+
+from .job_metadata.constants import METADATA_FIELDS
+from .job_metadata.normalizers import normalize_job_metadata
+from .job_metadata.validators import validate_job_metadata
 from .models import JobListing
 
 
@@ -34,11 +39,12 @@ def validate_job_data(job_data):
         validate_url(job_data["job_url"])
     except ValidationError:
         raise JobImportError("Invalid job URL.")
+
     optional_text_fields = {
         "description": None,
         "location": 255,
         "external_id": 255,
-        }
+    }
 
     for field, max_length in optional_text_fields.items():
 
@@ -67,6 +73,12 @@ def validate_job_data(job_data):
             raise JobImportError(
                 f"{field} exceeds maximum length of {max_length}."
             )
+
+    try:
+        validate_job_metadata(job_data)
+    except (ValueError, TypeError) as error:
+        raise JobImportError(str(error)) from error
+
     return True
 
 
@@ -90,8 +102,9 @@ def normalize_job_data(job_data):
         if isinstance(value, str):
             normalized_data[field] = value.strip()
 
-    return normalized_data
+    normalized_data = normalize_job_metadata(normalized_data)
 
+    return normalized_data
 
 
 def prepare_job_data(job_data):
@@ -104,6 +117,7 @@ def prepare_job_data(job_data):
 
 
 def import_job(job_data):
+
     prepared_data = prepare_job_data(job_data)
 
     allowed_fields = [
@@ -120,6 +134,10 @@ def import_job(job_data):
 
     for field in allowed_fields:
         if field in prepared_data:
+            job_fields[field] = prepared_data[field]
+
+    for field in METADATA_FIELDS:
+        if field in job_data:
             job_fields[field] = prepared_data[field]
 
     external_id = job_fields.get("external_id")

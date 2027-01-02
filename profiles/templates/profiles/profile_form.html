@@ -1,12 +1,131 @@
 
-<h1>Create Job Search Profile</h1>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% if profile %}Edit{% else %}Create{% endif %} Job Search Profile - ApplyTrack</title>
+</head>
+<body>
+    <h1>{% if profile %}Edit{% else %}Create{% endif %} Job Search Profile</h1>
 
-<form method="POST">
-    {% csrf_token %}
+    <form method="POST">
+        {% csrf_token %}
+        {{ form.as_p }}
 
-    {{ form.as_p }}
+        <button type="submit">Save Profile</button>
+    </form>
 
-    <button type="submit">Save Profile</button>
-</form>
+    {% if profile %}
+        <hr>
 
-<a href="{% url 'profile_list' %}">Back to Profiles</a>
+        <h2>Keywords</h2>
+        <a href="{% url 'keyword_create' profile.pk %}">Add Keyword</a>
+
+        {% for item in keywords %}
+            <div>
+                {{ item.keyword }} — {{ item.get_keyword_type_display }}
+                <a href="{% url 'keyword_edit' profile.pk item.pk %}">Edit</a>
+                <a href="{% url 'keyword_delete' profile.pk item.pk %}">Delete</a>
+            </div>
+        {% empty %}
+            <p>No keywords added.</p>
+        {% endfor %}
+
+        <hr>
+
+        <h2>Locations</h2>
+        <a href="{% url 'location_create' profile.pk %}">Add Location</a>
+
+        {% for item in locations %}
+            <div>
+                {{ item.city }}{% if item.city %}, {% endif %}{{ item.country }}
+                {% if item.is_remote %}(Remote){% endif %}
+                {% if item.is_international %}(International){% endif %}
+                <a href="{% url 'location_edit' profile.pk item.pk %}">Edit</a>
+                <a href="{% url 'location_delete' profile.pk item.pk %}">Delete</a>
+            </div>
+        {% empty %}
+            <p>No locations added.</p>
+        {% endfor %}
+
+        <hr>
+
+        <h2>Job Titles</h2>
+        <a href="{% url 'job_title_create' profile.pk %}">Add Job Title</a>
+
+        {% for item in job_titles %}
+            <div>
+                {{ item.title }}
+                <a href="{% url 'job_title_edit' profile.pk item.pk %}">Edit</a>
+                <a href="{% url 'job_title_delete' profile.pk item.pk %}">Delete</a>
+            </div>
+        {% empty %}
+            <p>No job titles added.</p>
+        {% endfor %}
+
+        <hr>
+
+        <h2>Career Fields</h2>
+        <a href="{% url 'career_field_create' profile.pk %}">Add Career Field</a>
+
+        {% for item in career_fields %}
+            <div>
+                {{ item.field_name }}
+                <a href="{% url 'career_field_edit' profile.pk item.pk %}">Edit</a>
+                <a href="{% url 'career_field_delete' profile.pk item.pk %}">Delete</a>
+            </div>
+        {% empty %}
+            <p>No career fields added.</p>
+        {% endfor %}
+
+        <hr>
+
+        <h2>Job Types</h2>
+        <a href="{% url 'job_type_create' profile.pk %}">Add Job Type</a>
+
+        {% for item in job_types %}
+            <div>
+                {{ item.get_job_type_display }}
+                <a href="{% url 'job_type_edit' profile.pk item.pk %}">Edit</a>
+                <a href="{% url 'job_type_delete' profile.pk item.pk %}">Delete</a>
+            </div>
+        {% empty %}
+            <p>No job types added.</p>
+        {% endfor %}
+
+        <hr>
+
+        <h2>Experience Levels</h2>
+        <a href="{% url 'experience_level_create' profile.pk %}">Add Experience Level</a>
+
+        {% for item in experience_levels %}
+            <div>
+                {{ item.get_experience_level_display }}
+                <a href="{% url 'experience_level_edit' profile.pk item.pk %}">Edit</a>
+                <a href="{% url 'experience_level_delete' profile.pk item.pk %}">Delete</a>
+            </div>
+        {% empty %}
+            <p>No experience levels added.</p>
+        {% endfor %}
+
+        <hr>
+
+        <h2>Work Modes</h2>
+        <a href="{% url 'work_mode_create' profile.pk %}">Add Work Mode</a>
+
+        {% for item in work_modes %}
+            <div>
+                {{ item.get_work_mode_display }}
+                <a href="{% url 'work_mode_edit' profile.pk item.pk %}">Edit</a>
+                <a href="{% url 'work_mode_delete' profile.pk item.pk %}">Delete</a>
+            </div>
+        {% empty %}
+            <p>No work modes added.</p>
+        {% endfor %}
+    {% endif %}
+
+    <hr>
+    <a href="{% url 'profile_list' %}">Back to Profiles</a>
+</body>
+</html>

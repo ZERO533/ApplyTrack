@@ -1,4 +1,5 @@
-﻿from django.test import TestCase
+﻿
+from django.test import TestCase
 from django.contrib.auth import get_user_model
 
 from profiles.models import (
@@ -8,13 +9,14 @@ from profiles.models import (
     ProfileJobTitle,
     ProfileCareerField,
     Skill,
-
 )
+
 from .models import (
     JobListing,
     PendingJobMatch,
     PendingProfileMatch,
 )
+
 
 class JobListingSignalTests(TestCase):
 
@@ -31,9 +33,7 @@ class JobListingSignalTests(TestCase):
     def test_creating_job_adds_it_to_pending_queue(self):
         job = self.create_job()
 
-        pending = PendingJobMatch.objects.get(
-            job_listing=job
-        )
+        pending = PendingJobMatch.objects.get(job_listing=job)
 
         self.assertEqual(pending.generation, 1)
 
@@ -43,9 +43,7 @@ class JobListingSignalTests(TestCase):
         job.title = "Django Developer"
         job.save()
 
-        pending = PendingJobMatch.objects.get(
-            job_listing=job
-        )
+        pending = PendingJobMatch.objects.get(job_listing=job)
 
         self.assertEqual(pending.generation, 2)
 
@@ -55,9 +53,7 @@ class JobListingSignalTests(TestCase):
         job.company_name = "New Company Name"
         job.save()
 
-        pending = PendingJobMatch.objects.get(
-            job_listing=job
-        )
+        pending = PendingJobMatch.objects.get(job_listing=job)
 
         self.assertEqual(pending.generation, 1)
 
@@ -68,11 +64,10 @@ class JobListingSignalTests(TestCase):
         job.company_name = "Updated Company"
         job.save(update_fields=["company_name"])
 
-        pending = PendingJobMatch.objects.get(
-            job_listing=job
-        )
+        pending = PendingJobMatch.objects.get(job_listing=job)
 
         self.assertEqual(pending.generation, 1)
+
 
 class JobSearchProfileSignalTests(TestCase):
 
@@ -95,9 +90,7 @@ class JobSearchProfileSignalTests(TestCase):
     def test_creating_profile_adds_it_to_pending_queue(self):
         profile = self.create_profile()
 
-        pending = PendingProfileMatch.objects.get(
-            profile=profile
-        )
+        pending = PendingProfileMatch.objects.get(profile=profile)
 
         self.assertEqual(pending.generation, 1)
 
@@ -107,9 +100,7 @@ class JobSearchProfileSignalTests(TestCase):
         profile.is_active = False
         profile.save()
 
-        pending = PendingProfileMatch.objects.get(
-            profile=profile
-        )
+        pending = PendingProfileMatch.objects.get(profile=profile)
 
         self.assertEqual(pending.generation, 2)
 
@@ -119,9 +110,7 @@ class JobSearchProfileSignalTests(TestCase):
         profile.required_keyword_match = False
         profile.save()
 
-        pending = PendingProfileMatch.objects.get(
-            profile=profile
-        )
+        pending = PendingProfileMatch.objects.get(profile=profile)
 
         self.assertEqual(pending.generation, 2)
 
@@ -131,9 +120,7 @@ class JobSearchProfileSignalTests(TestCase):
         profile.profile_name = "Django Developer Profile"
         profile.save()
 
-        pending = PendingProfileMatch.objects.get(
-            profile=profile
-        )
+        pending = PendingProfileMatch.objects.get(profile=profile)
 
         self.assertEqual(pending.generation, 1)
 
@@ -144,9 +131,7 @@ class JobSearchProfileSignalTests(TestCase):
         profile.profile_name = "Updated Profile"
         profile.save(update_fields=["profile_name"])
 
-        pending = PendingProfileMatch.objects.get(
-            profile=profile
-        )
+        pending = PendingProfileMatch.objects.get(profile=profile)
 
         self.assertEqual(pending.generation, 1)
 
@@ -176,20 +161,16 @@ class ProfileKeywordSignalTests(TestCase):
         )
 
     def test_creating_keyword_queues_profile(self):
-        keyword = self.create_keyword()
+        self.create_keyword()
 
-        pending = PendingProfileMatch.objects.get(
-            profile=self.profile
-        )
+        pending = PendingProfileMatch.objects.get(profile=self.profile)
 
         self.assertEqual(pending.generation, 2)
 
     def test_updating_keyword_increments_generation(self):
         keyword = self.create_keyword()
 
-        pending = PendingProfileMatch.objects.get(
-            profile=self.profile
-        )
+        pending = PendingProfileMatch.objects.get(profile=self.profile)
         initial_generation = pending.generation
 
         keyword.keyword = "Django"
@@ -205,9 +186,7 @@ class ProfileKeywordSignalTests(TestCase):
     def test_deleting_keyword_increments_generation(self):
         keyword = self.create_keyword()
 
-        pending = PendingProfileMatch.objects.get(
-            profile=self.profile
-        )
+        pending = PendingProfileMatch.objects.get(profile=self.profile)
         initial_generation = pending.generation
 
         keyword.delete()
@@ -249,18 +228,14 @@ class ProfileLocationSignalTests(TestCase):
     def test_creating_location_queues_profile(self):
         self.create_location()
 
-        pending = PendingProfileMatch.objects.get(
-            profile=self.profile
-        )
+        pending = PendingProfileMatch.objects.get(profile=self.profile)
 
         self.assertEqual(pending.generation, 2)
 
     def test_updating_location_increments_generation(self):
         location = self.create_location()
 
-        pending = PendingProfileMatch.objects.get(
-            profile=self.profile
-        )
+        pending = PendingProfileMatch.objects.get(profile=self.profile)
         initial_generation = pending.generation
 
         location.city = "Bangalore"
@@ -276,9 +251,7 @@ class ProfileLocationSignalTests(TestCase):
     def test_deleting_location_increments_generation(self):
         location = self.create_location()
 
-        pending = PendingProfileMatch.objects.get(
-            profile=self.profile
-        )
+        pending = PendingProfileMatch.objects.get(profile=self.profile)
         initial_generation = pending.generation
 
         location.delete()
@@ -289,7 +262,6 @@ class ProfileLocationSignalTests(TestCase):
             pending.generation,
             initial_generation + 1,
         )
-
 
 
 class ProfileJobTitleSignalTests(TestCase):
@@ -318,18 +290,14 @@ class ProfileJobTitleSignalTests(TestCase):
     def test_creating_job_title_queues_profile(self):
         self.create_job_title()
 
-        pending = PendingProfileMatch.objects.get(
-            profile=self.profile
-        )
+        pending = PendingProfileMatch.objects.get(profile=self.profile)
 
         self.assertEqual(pending.generation, 2)
 
     def test_updating_job_title_increments_generation(self):
         job_title = self.create_job_title()
 
-        pending = PendingProfileMatch.objects.get(
-            profile=self.profile
-        )
+        pending = PendingProfileMatch.objects.get(profile=self.profile)
         initial_generation = pending.generation
 
         job_title.title = "Django Developer"
@@ -345,9 +313,7 @@ class ProfileJobTitleSignalTests(TestCase):
     def test_deleting_job_title_increments_generation(self):
         job_title = self.create_job_title()
 
-        pending = PendingProfileMatch.objects.get(
-            profile=self.profile
-        )
+        pending = PendingProfileMatch.objects.get(profile=self.profile)
         initial_generation = pending.generation
 
         job_title.delete()
@@ -359,8 +325,6 @@ class ProfileJobTitleSignalTests(TestCase):
             initial_generation + 1,
         )
 
-
-# ProfileCareerField tests
 
 class ProfileCareerFieldSignalTests(TestCase):
 
@@ -388,18 +352,14 @@ class ProfileCareerFieldSignalTests(TestCase):
     def test_creating_career_field_queues_profile(self):
         self.create_career_field()
 
-        pending = PendingProfileMatch.objects.get(
-            profile=self.profile
-        )
+        pending = PendingProfileMatch.objects.get(profile=self.profile)
 
         self.assertEqual(pending.generation, 2)
 
     def test_updating_career_field_increments_generation(self):
         career_field = self.create_career_field()
 
-        pending = PendingProfileMatch.objects.get(
-            profile=self.profile
-        )
+        pending = PendingProfileMatch.objects.get(profile=self.profile)
         initial_generation = pending.generation
 
         career_field.field_name = "Backend Development"
@@ -415,9 +375,7 @@ class ProfileCareerFieldSignalTests(TestCase):
     def test_deleting_career_field_increments_generation(self):
         career_field = self.create_career_field()
 
-        pending = PendingProfileMatch.objects.get(
-            profile=self.profile
-        )
+        pending = PendingProfileMatch.objects.get(profile=self.profile)
         initial_generation = pending.generation
 
         career_field.delete()
@@ -430,21 +388,19 @@ class ProfileCareerFieldSignalTests(TestCase):
         )
 
 
-# Profile skills M2M tests
-
 class ProfileSkillsSignalTests(TestCase):
 
     def setUp(self):
         User = get_user_model()
 
         self.user = User.objects.create_user(
-            **{User.USERNAME_FIELD: "skills_test_user"},
+            **{User.USERNAME_FIELD: "profile_skills_user"},
             password="testpass123",
         )
 
         self.profile = JobSearchProfile.objects.create(
             user=self.user,
-            profile_name="Skills Profile",
+            profile_name="Python Profile",
             required_keyword_match=True,
             is_active=True,
         )
@@ -454,51 +410,70 @@ class ProfileSkillsSignalTests(TestCase):
             name="Python",
         )
 
+    def get_generation(self):
+        return PendingProfileMatch.objects.get(
+            profile=self.profile
+        ).generation
+
     def test_adding_skill_queues_profile(self):
         self.profile.skills.add(self.skill)
 
-        pending = PendingProfileMatch.objects.get(
-            profile=self.profile
-        )
+        self.assertEqual(self.get_generation(), 2)
 
-        self.assertEqual(pending.generation, 2)
-
-    def test_removing_skill_increments_generation(self):
+    def test_removing_skill_queues_profile(self):
         self.profile.skills.add(self.skill)
-
-        pending = PendingProfileMatch.objects.get(
-            profile=self.profile
-        )
-        initial_generation = pending.generation
+        initial_generation = self.get_generation()
 
         self.profile.skills.remove(self.skill)
 
-        pending.refresh_from_db()
-
         self.assertEqual(
-            pending.generation,
+            self.get_generation(),
             initial_generation + 1,
         )
 
-    def test_clearing_skills_increments_generation(self):
+    def test_clearing_skills_queues_profile(self):
         self.profile.skills.add(self.skill)
-
-        pending = PendingProfileMatch.objects.get(
-            profile=self.profile
-        )
-        initial_generation = pending.generation
+        initial_generation = self.get_generation()
 
         self.profile.skills.clear()
 
-        pending.refresh_from_db()
-
         self.assertEqual(
-            pending.generation,
+            self.get_generation(),
             initial_generation + 1,
         )
 
+    def test_reverse_adding_skill_queues_profile(self):
+        initial_generation = self.get_generation()
 
-# Skill rename and deletion tests
+        self.skill.profiles.add(self.profile)
+
+        self.assertEqual(
+            self.get_generation(),
+            initial_generation + 1,
+        )
+
+    def test_reverse_removing_skill_queues_profile(self):
+        self.profile.skills.add(self.skill)
+        initial_generation = self.get_generation()
+
+        self.skill.profiles.remove(self.profile)
+
+        self.assertEqual(
+            self.get_generation(),
+            initial_generation + 1,
+        )
+
+    def test_reverse_clearing_skill_queues_profile(self):
+        self.profile.skills.add(self.skill)
+        initial_generation = self.get_generation()
+
+        self.skill.profiles.clear()
+
+        self.assertEqual(
+            self.get_generation(),
+            initial_generation + 1,
+        )
+
 
 class SkillSignalTests(TestCase):
 
@@ -525,15 +500,14 @@ class SkillSignalTests(TestCase):
         self.profile.skills.add(self.skill)
 
     def test_renaming_skill_increments_generation(self):
-        pending = PendingProfileMatch.objects.get(
+        initial_generation = PendingProfileMatch.objects.get(
             profile=self.profile
-        )
-        initial_generation = pending.generation
+        ).generation
 
         self.skill.name = "Django"
         self.skill.save()
 
-        pending.refresh_from_db()
+        pending = PendingProfileMatch.objects.get(profile=self.profile)
 
         self.assertEqual(
             pending.generation,
@@ -541,19 +515,19 @@ class SkillSignalTests(TestCase):
         )
 
     def test_deleting_skill_increments_generation(self):
-        pending = PendingProfileMatch.objects.get(
+        initial_generation = PendingProfileMatch.objects.get(
             profile=self.profile
-        )
-        initial_generation = pending.generation
+        ).generation
 
         self.skill.delete()
 
-        pending.refresh_from_db()
+        pending = PendingProfileMatch.objects.get(profile=self.profile)
 
         self.assertEqual(
             pending.generation,
             initial_generation + 1,
         )
+
 
 class SkillDeleteSignalTests(TestCase):
 
@@ -580,129 +554,15 @@ class SkillDeleteSignalTests(TestCase):
         self.profile.skills.add(self.skill)
 
     def test_deleting_skill_queues_profile(self):
-        pending = PendingProfileMatch.objects.get(
-            profile=self.profile
-        )
-
-        initial_generation = pending.generation
-
-        self.skill.delete()
-
-        pending.refresh_from_db()
-
-        self.assertEqual(
-            pending.generation,
-            initial_generation + 1,
-        )
-
-class ProfileSkillsSignalTests(TestCase):
-
-    def setUp(self):
-        User = get_user_model()
-
-        self.user = User.objects.create_user(
-            **{User.USERNAME_FIELD: "profile_skills_user"},
-            password="testpass123",
-        )
-
-        self.profile = JobSearchProfile.objects.create(
-            user=self.user,
-            profile_name="Python Profile",
-            required_keyword_match=True,
-            is_active=True,
-        )
-
-        self.skill = Skill.objects.create(
-            user=self.user,
-            name="Python",
-        )
-
-    def test_adding_skill_queues_profile(self):
-        pending = PendingProfileMatch.objects.get(
-            profile=self.profile
-        )
-
-
-
-        self.profile.skills.add(self.skill)
-
-        pending.refresh_from_db()
-
-
-        self.assertEqual(pending.generation, 2)
-
-    def test_removing_skill_queues_profile(self):
-        self.profile.skills.add(self.skill)
-
-        pending = PendingProfileMatch.objects.get(
-            profile=self.profile
-        )
-        initial_generation = pending.generation
-
-        self.profile.skills.remove(self.skill)
-
-        pending.refresh_from_db()
-
-        self.assertEqual(
-            pending.generation,
-            initial_generation + 1,
-        )
-
-    def test_clearing_skills_queues_profile(self):
-        self.profile.skills.add(self.skill)
-
-        pending = PendingProfileMatch.objects.get(
-            profile=self.profile
-        )
-        initial_generation = pending.generation
-
-        self.profile.skills.clear()
-
-        pending.refresh_from_db()
-
-        self.assertEqual(
-            pending.generation,
-            initial_generation + 1,
-        )
-
-
-    def get_generation(self):
-        return PendingProfileMatch.objects.get(
+        initial_generation = PendingProfileMatch.objects.get(
             profile=self.profile
         ).generation
 
-    def test_reverse_adding_skill_queues_profile(self):
-        initial_generation = self.get_generation()
+        self.skill.delete()
 
-        self.skill.profiles.add(self.profile)
-
-        self.assertEqual(
-            self.get_generation(),
-            initial_generation + 1,
-        )
-
-
-    def test_reverse_removing_skill_queues_profile(self):
-        self.profile.skills.add(self.skill)
-
-        initial_generation = self.get_generation()
-
-        self.skill.profiles.remove(self.profile)
+        pending = PendingProfileMatch.objects.get(profile=self.profile)
 
         self.assertEqual(
-            self.get_generation(),
-            initial_generation + 1,
-        )
-
-
-    def test_reverse_clearing_skill_queues_profile(self):
-        self.profile.skills.add(self.skill)
-
-        initial_generation = self.get_generation()
-
-        self.skill.profiles.clear()
-
-        self.assertEqual(
-            self.get_generation(),
+            pending.generation,
             initial_generation + 1,
         )

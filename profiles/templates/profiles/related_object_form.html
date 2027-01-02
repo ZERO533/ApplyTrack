@@ -1,0 +1,32 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% if is_edit %}Edit{% else %}Add{% endif %} {{ object_label }} - ApplyTrack</title>
+</head>
+<body>
+    <h1>{% if is_edit %}Edit{% else %}Add{% endif %} {{ object_label|title }}</h1>
+
+    {% if profile %}
+        <p>Profile: {{ profile.profile_name }}</p>
+    {% endif %}
+
+    <form method="POST">
+        {% csrf_token %}
+
+        {{ form.as_p }}
+
+        <button type="submit">
+            {% if is_edit %}Update{% else %}Save{% endif %}
+        </button>
+    </form>
+
+    {% if profile %}
+        <a href="{% url 'profile_edit' profile.pk %}">Back to Profile</a>
+    {% else %}
+        <a href="{% url 'profile_list' %}">Back to Profiles</a>
+    {% endif %}
+</body>
+</html>

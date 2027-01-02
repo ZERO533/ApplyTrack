@@ -1077,4 +1077,141 @@ class JobSearchProfileViewTests(TestCase):
 
 
 
+class ProfileKeywordViewTests(TestCase):
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username='keyword_user',
+            password='testpassword123'
+        )
+
+        self.other_user = User.objects.create_user(
+            username='other_keyword_user',
+            password='testpassword123'
+        )
+
+        self.profile = JobSearchProfile.objects.create(
+            user=self.user,
+            profile_name='Python Developer'
+        )
+
+        self.other_profile = JobSearchProfile.objects.create(
+            user=self.other_user,
+            profile_name='Django Developer'
+        )
+
+        self.keyword = ProfileKeyword.objects.create(
+            profile=self.profile,
+            keyword='Django',
+            keyword_type='REQUIRED'
+        )
+
+        self.client.login(
+            username='keyword_user',
+            password='testpassword123'
+        )
+
+    def test_user_can_create_keyword(self):
+        response = self.client.post(
+            reverse(
+                'keyword_create',
+                kwargs={'profile_pk': self.profile.pk}
+            ),
+            {
+                'keyword': 'Python',
+                'keyword_type': 'REQUIRED',
+            }
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        self.assertTrue(
+            ProfileKeyword.objects.filter(
+                profile=self.profile,
+                keyword='Python'
+            ).exists()
+        )
+
+    def test_user_can_edit_keyword(self):
+        response = self.client.post(
+            reverse(
+                'keyword_edit',
+                kwargs={
+                    'profile_pk': self.profile.pk,
+                    'keyword_pk': self.keyword.pk,
+                }
+            ),
+            {
+                'keyword': 'Django REST Framework',
+                'keyword_type': 'PREFERRED',
+            }
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        self.keyword.refresh_from_db()
+
+        self.assertEqual(
+            self.keyword.keyword,
+            'Django REST Framework'
+        )
+
+        self.assertEqual(
+            self.keyword.keyword_type,
+            'PREFERRED'
+        )
+
+    def test_user_can_delete_keyword(self):
+        response = self.client.post(
+            reverse(
+                'keyword_delete',
+                kwargs={
+                    'profile_pk': self.profile.pk,
+                    'keyword_pk': self.keyword.pk,
+                }
+            )
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        self.assertFalse(
+            ProfileKeyword.objects.filter(
+                pk=self.keyword.pk
+            ).exists()
+        )
+
+    def test_user_cannot_access_another_users_keyword(self):
+        other_keyword = ProfileKeyword.objects.create(
+            profile=self.other_profile,
+            keyword='Java',
+            keyword_type='REQUIRED'
+        )
+
+        response = self.client.get(
+            reverse(
+                'keyword_edit',
+                kwargs={
+                    'profile_pk': self.profile.pk,
+                    'keyword_pk': other_keyword.pk,
+                }
+            )
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_user_cannot_manage_another_users_profile_keywords(self):
+        response = self.client.post(
+            reverse(
+                'keyword_create',
+                kwargs={'profile_pk': self.other_profile.pk}
+            ),
+            {
+                'keyword': 'Python',
+                'keyword_type': 'REQUIRED',
+            }
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+
     

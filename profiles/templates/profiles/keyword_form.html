@@ -1,0 +1,20 @@
+
+<h1>
+    {% if form.instance.pk %}
+        Edit Keyword
+    {% else %}
+        Add Keyword
+    {% endif %}
+</h1>
+
+<form method="POST">
+    {% csrf_token %}
+
+    {{ form.as_p }}
+
+    <button type="submit">Save Keyword</button>
+</form>
+
+<a href="{% url 'profile_edit' profile.pk %}">
+    Back to Profile
+</a>
